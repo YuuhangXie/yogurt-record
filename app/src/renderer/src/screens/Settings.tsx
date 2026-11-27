@@ -150,7 +150,9 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
     }, 'settings-menu-bar-retry')
   }
   const recordingPill = () => {
-    if (!prefs?.showInMenuBar || general.busy('recording-pill-retry')) return
+    if (!prefs || general.busy('recording-pill-retry')) return
+    // only a Mac with its menu bar off keeps the pill: without it, no Yogurt entry point would remain
+    if (onMac() && !prefs.showInMenuBar) return
     const on = !prefs.showRecordingPill
     return general.save(async () => {
       await window.yogurt.settings.setShowRecordingPill(on)
@@ -250,17 +252,17 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
               await window.yogurt.settings.setShowNextMeeting(on)
               setPrefs(p => p && { ...p, showNextMeeting: on })
             }, 'settings-next-meeting-retry')} />
-            {onMac() && <div className="settings-row">
+            <div className="settings-row">
               <div className="settings-row-copy">
                 <label htmlFor="recording-pill-toggle" className="settings-label">{t('Show floating recording pill')}</label>
-                <p id="recording-pill-description" className="settings-description">{prefs?.showInMenuBar === false
+                <p id="recording-pill-description" className="settings-description">{onMac() && prefs?.showInMenuBar === false
                   ? t('Show Yogurt in the menu bar to hide the pill.')
                   : t('Appears while you record with Yogurt in the background.')}</p>
               </div>
               <SettingsToggle id="recording-pill-toggle" data-testid="recording-pill-toggle" role="switch" aria-checked={prefs?.showRecordingPill ?? true}
-                aria-disabled={!prefs?.showInMenuBar} aria-describedby="recording-pill-description"
+                aria-disabled={onMac() ? !prefs?.showInMenuBar : undefined} aria-describedby="recording-pill-description"
                 className="settings-toggle" onClick={recordingPill}><span className="settings-toggle-knob" /></SettingsToggle>
-            </div>}
+            </div>
           </LoadingContent></div>
           <button data-testid="settings-shortcuts" className="settings-row settings-group" onClick={shortcuts}>
             <span className="settings-label settings-row-copy">{t('Keyboard shortcuts')}</span>
