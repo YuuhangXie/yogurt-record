@@ -1,14 +1,13 @@
-# By hand only (Actions → Preview builds → Run workflow): unsigned Windows and Linux installers, attached to the run
-# for testers. Nothing is published, and the Mac release (release.yml) is not touched.
-# The installers carry the recorder, the system and AI apps helpers (Rust) and whisper-server and parakeet-server with their backends, built
-# here by scripts/native.mjs. Each one is installed on the runner and its helpers are run from the install folder.
-# Linux builds on Ubuntu 22.04, so the AppImage's helpers run on glibc 2.35 and later.
-# release.yml calls this same workflow for a release's Windows and Linux files (installer, latest*.yml, blockmap, and
-# the website's copy of the installer).
+# Builds previews on demand and signed packages for Release. The packaged speech helpers run on each host.
 name: Preview builds
 
 on:
   workflow_dispatch:
+    inputs:
+      linux:
+        description: Also build the Linux AppImage
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       ref:
@@ -16,9 +15,16 @@ on:
         type: string
         default: ''
       release:
-        description: Built for a release (release.yml), so it looks for updates; by hand it is a preview that never does
+        description: Build signed packages for a release
         type: boolean
         default: false
+      linux:
+        description: Also build the Linux AppImage
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 env:
   # the same SDK and checksums as native-whisper.yml
@@ -31,32 +37,94 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  mac:
+    name: macOS ARM64 installer
+    runs-on: macos-26
+    timeout-minutes: 60
+    environment: ${{ inputs.release && 'release-signing' || 'preview-build' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Check Xcode
+        run: xcodebuild -version && test "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 26
+      - uses: pnpm/action-setup@a8198c4bff370c8506180b035930dea56dbd5288 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r typecheck && pnpm -r test
+      - run: pnpm -C app build
+      - name: Package and verify
+        working-directory: app
+        env:
+          RELEASE: ${{ inputs.release == true }}
+          CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ "$RELEASE" = true ]; then
+            for key in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+              [ -n "${!key}" ] || { echo "::error::Missing release-signing credential $key"; exit 1; }
+            done
+            pnpm exec electron-builder --mac --arm64 --publish never -c.mac.notarize=true
+            xcrun notarytool submit dist/Yogurt-mac-arm64.dmg --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+            xcrun stapler staple dist/Yogurt-mac-arm64.dmg
+            xcrun stapler validate dist/Yogurt-mac-arm64.dmg
+            node scripts/refresh-latest.mjs dist/latest-mac.yml
+          else
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            pnpm exec electron-builder --mac dmg --arm64 --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false -c.extraMetadata.yogurtPreview=true
+          fi
+          codesign --verify --deep --strict dist/mac-arm64/Yogurt.app
+          hdiutil verify dist/Yogurt-mac-arm64.dmg
+          node scripts/mac-uuid.cjs dist/mac-arm64/Yogurt.app
+          node scripts/asar-check.mjs dist/mac-arm64/Yogurt.app/Contents/Resources/app.asar
+          pnpm exec electron scripts/engine-smoke.cjs dist/mac-arm64/Yogurt.app/Contents/Resources/app.asar
+      - name: Cache the diarization model
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/yogurt-nemotron
+          key: nemotron-${{ runner.os }}-${{ hashFiles('app/src/main/voices/nemotron-model.json') }}
+      - name: The packaged diarization engine runs
+        run: node app/scripts/nemotron-smoke.mjs app/dist/mac-arm64/Yogurt.app/Contents/Resources "$RUNNER_TEMP/yogurt-nemotron"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: yogurt-mac-arm64
+          path: |
+            app/dist/Yogurt-mac-arm64.dmg
+            app/dist/Yogurt-mac-arm64.zip
+            app/dist/Yogurt-mac-arm64.*.blockmap
+            app/dist/latest-mac.yml
+          if-no-files-found: error
+          retention-days: 14
+
   build:
+    name: ${{ matrix.os }} installer
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            platform: --win
-            unpacked: win-unpacked
-            files: app/dist/Yogurt-windows-*.exe
-          - os: ubuntu-22.04
-            platform: --linux
-            unpacked: linux-unpacked
-            files: app/dist/Yogurt-linux-*.AppImage
+      matrix: ${{ fromJSON(inputs.linux && '{"include":[{"os":"windows-latest","platform":"--win","unpacked":"win-unpacked","files":"app/dist/Yogurt-windows-*.exe"},{"os":"ubuntu-22.04","platform":"--linux","unpacked":"linux-unpacked","files":"app/dist/Yogurt-linux-*.AppImage"}]}' || '{"include":[{"os":"windows-latest","platform":"--win","unpacked":"win-unpacked","files":"app/dist/Yogurt-windows-*.exe"}]}') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
-    # Azure trusts sign-in tokens from this repository's signing environment only (managed identity yogurt-github-signing)
-    environment: ${{ inputs.release && 'signing' || '' }}
+    environment: ${{ inputs.release && 'release-signing' || 'preview-build' }}
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.ref }}
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: pnpm/action-setup@a8198c4bff370c8506180b035930dea56dbd5288 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -74,7 +142,7 @@ jobs:
           done
           exit 1
       - name: Rust build cache
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             ~/.cargo/registry
@@ -83,7 +151,7 @@ jobs:
           # per image: a build from one Ubuntu restored on another broke the 0.3.8 release ("can't find crate for zbus")
           key: helpers-build-${{ matrix.os }}-${{ hashFiles('app/native/*/Cargo.lock', 'app/native/*/rust-toolchain.toml') }}
       - name: Vulkan SDK (cached)
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/vulkansdk-dl
           key: vulkansdk-${{ runner.os }}-${{ env.VULKAN_SDK_VERSION }}
@@ -107,12 +175,27 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm -r typecheck
-      # unit tests run in ci.yml; a slower runner here only trips their timing checks
+      - name: Unit tests (Windows release)
+        if: runner.os == 'Windows' && inputs.release
+        run: pnpm -r test
       - name: Build (helpers, whisper-server, app)
         run: pnpm -C app build
-      # a release signs in to Azure with GitHub's token for this run, so no password or key is stored anywhere
+      - name: Check Windows signing configuration
+        if: runner.os == 'Windows' && inputs.release
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          WINDOWS_PUBLISHER_NAME: ${{ vars.WINDOWS_PUBLISHER_NAME }}
+          WINDOWS_CERT_PROFILE: ${{ vars.WINDOWS_CERT_PROFILE }}
+          WINDOWS_SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+        run: |
+          for key in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID WINDOWS_PUBLISHER_NAME WINDOWS_CERT_PROFILE WINDOWS_SIGNING_ACCOUNT WINDOWS_SIGNING_ENDPOINT; do
+            [ -n "${!key}" ] || { echo "::error::Missing release-signing variable $key"; exit 1; }
+          done
       - name: Sign in to Azure (Windows release)
-        if: runner.os == 'Windows' && inputs.release && vars.AZURE_CLIENT_ID != ''
+        if: runner.os == 'Windows' && inputs.release
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -121,22 +204,20 @@ jobs:
       - name: Package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          # a preview (by hand) was never released: it is marked so it never looks for updates (src/main/updates.ts)
           PREVIEW: ${{ inputs.release != true }}
-          # Windows releases are signed by Microsoft's Artifact Signing (account yogurt-signing, East US), using the Azure
-          # sign-in above; without the repository's Azure variables the installer stays unsigned
-          SIGN: ${{ inputs.release && vars.AZURE_CLIENT_ID != '' }}
-          # the name on the certificate, exactly as Microsoft validated it
-          PUBLISHER: ${{ vars.WINDOWS_PUBLISHER_NAME || 'Frigade Inc.' }}
-          PROFILE: ${{ vars.WINDOWS_CERT_PROFILE || 'yogurt' }}
+          SIGN: ${{ inputs.release == true }}
+          PUBLISHER: ${{ vars.WINDOWS_PUBLISHER_NAME }}
+          PROFILE: ${{ vars.WINDOWS_CERT_PROFILE }}
+          ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
         run: |
           cd app
           set -- ${{ matrix.platform }} --publish never
           [ "$PREVIEW" = true ] && set -- "$@" -c.extraMetadata.yogurtPreview=true
           if [ "$RUNNER_OS" = Windows ] && [ "$SIGN" = true ]; then
             echo "::notice::Signing the Windows installer as $PUBLISHER"
-            set -- "$@" "-c.win.azureSignOptions.publisherName=$PUBLISHER" -c.win.azureSignOptions.endpoint=https://eus.codesigning.azure.net/ \
-              -c.win.azureSignOptions.codeSigningAccountName=yogurt-signing "-c.win.azureSignOptions.certificateProfileName=$PROFILE"
+            set -- "$@" "-c.win.azureSignOptions.publisherName=$PUBLISHER" "-c.win.azureSignOptions.endpoint=$ENDPOINT" \
+              "-c.win.azureSignOptions.codeSigningAccountName=$ACCOUNT" "-c.win.azureSignOptions.certificateProfileName=$PROFILE"
             echo "SIGNED=true" >> "$GITHUB_ENV"
           fi
           pnpm exec electron-builder "$@"
@@ -169,17 +250,6 @@ jobs:
           cmp "app/dist/$from" "app/dist/$to"
           if grep -q -- "$to" app/dist/latest*.yml; then echo "::error::latest*.yml must name $from, not $to"; exit 1; fi
           grep -q -- "$from" app/dist/latest*.yml || { echo "::error::latest*.yml doesn't name $from"; exit 1; }
-      # kept before the checks below, so testers get the installer even when one of them fails
-      - uses: actions/upload-artifact@v4
-        with:
-          name: yogurt-preview-${{ runner.os }}
-          # what installed copies update from goes too: latest.yml / latest-linux.yml and the installer's blockmap
-          path: |
-            ${{ matrix.files }}
-            app/dist/*.blockmap
-            app/dist/latest*.yml
-          if-no-files-found: error
-          retention-days: 14
       # the app holds only the built code, and its notes engine loads its dependencies
       - name: Check the app
         timeout-minutes: 5
@@ -213,7 +283,7 @@ jobs:
           curl -sSfL --retry 3 -o ggml-tiny.en.bin "$MODELS_URL/ggml-tiny.en.bin"
           echo "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f  ggml-tiny.en.bin" | sha256sum -c -
       - name: Parakeet model for the check (cached)
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/parakeet
           key: parakeet-tdt-0.6b-v3-q8_0-35156454
@@ -228,6 +298,15 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then pulseaudio --start --exit-idle-time=-1; fi
           node app/scripts/helpers-smoke.mjs --resources "$INSTALLED"
+      - name: Cache the diarization model
+        if: runner.os == 'Windows'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/yogurt-nemotron
+          key: nemotron-${{ runner.os }}-${{ hashFiles('app/src/main/voices/nemotron-model.json') }}
+      - name: The installed diarization engine runs
+        if: runner.os == 'Windows'
+        run: node app/scripts/nemotron-smoke.mjs "$INSTALLED" "$RUNNER_TEMP/yogurt-nemotron"
       - name: The installed whisper-server transcribes
         if: always() && env.INSTALLED != ''
         timeout-minutes: 10
@@ -243,3 +322,12 @@ jobs:
           exe="$INSTALLED/bin/parakeet-server"; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
           node app/scripts/whisper-smoke.mjs --engine parakeet --cpu --bin "$exe" --model "$RUNNER_TEMP/parakeet/ggml-parakeet-tdt-0.6b-v3-q8_0.bin" \
             --wav app/native/.whisper-build/samples/jfk.wav --expect country,ask --silence --runs 1 --label installed-parakeet
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: yogurt-${{ runner.os == 'Windows' && 'windows-x64' || 'linux-x64' }}
+          path: |
+            ${{ matrix.files }}
+            app/dist/*.blockmap
+            app/dist/latest*.yml
+          if-no-files-found: error
+          retention-days: 14

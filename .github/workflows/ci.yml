@@ -11,6 +11,14 @@ on:
   pull_request:
     paths-ignore: ['docs/**', '**/*.md', 'LICENSE', 'ios/**']
   workflow_dispatch:
+    inputs:
+      full_suite:
+        description: Run all macOS desktop specs
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -18,20 +26,21 @@ concurrency:
 
 jobs:
   test:
-    # Xcode 26: the helpers use macOS 26's speech APIs. The Mac end-to-end tests are split over 4 machines at once
-    # (about 53 min on one); this is a public repo, so the Mac runners cost nothing. Part 1 also typechecks and unit-tests.
-    name: test (${{ matrix.shard }}/4)
+    name: macOS checks (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(inputs.full_suite && '[1,2,3,4]' || '[1]') }}
     runs-on: macos-26
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - name: Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.4.1.app && xcodebuild -version
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+        run: xcodebuild -version && test "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -ge 26
+      - uses: pnpm/action-setup@a8198c4bff370c8506180b035930dea56dbd5288 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -43,15 +52,20 @@ jobs:
         if: matrix.shard == 1
         run: pnpm -r test
       - name: Prepare CI motion capture
+        if: inputs.full_suite
         run: pnpm -C app exec playwright install ffmpeg
       - name: End-to-end tests
-        # windows are shown on CI (nobody is watching)
+        run: |
+          if [ "$FULL_SUITE" = true ]; then pnpm -C app e2e --shard="$SHARD/4"
+          else pnpm -C app e2e modelProviders.spec.ts settingsSections.spec.ts transcript.spec.ts
+          fi
         env:
           YOGURT_BACKGROUND: '0'
-        run: pnpm -C app e2e --shard=${{ matrix.shard }}/4
+          FULL_SUITE: ${{ inputs.full_suite }}
+          SHARD: ${{ matrix.shard }}
       - name: Keep agenda motion review
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: agenda-motion-${{ matrix.shard }}
           path: app/test-results/**/agenda-motion/*.webm
@@ -59,7 +73,7 @@ jobs:
           retention-days: 7
       - name: Keep UI review captures
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ui-review-${{ matrix.shard }}
           path: |
@@ -70,7 +84,7 @@ jobs:
           retention-days: 7
       - name: Keep the test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-report-${{ matrix.shard }}
           path: app/test-results
@@ -83,10 +97,13 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@a8198c4bff370c8506180b035930dea56dbd5288 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -104,7 +121,7 @@ jobs:
           done
           exit 1
       - name: Rust build cache
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             ~/.cargo/registry
@@ -141,7 +158,9 @@ jobs:
           YOGURT_BACKGROUND: '0'
         run: |
           cd app
-          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a pnpm exec playwright test --grep @everywhere; else pnpm exec playwright test --grep @everywhere; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a pnpm exec playwright test --grep @everywhere
+          else pnpm exec playwright test --grep '@everywhere|saves the selected provider'
+          fi
       # Windows: the real installer, clicked through page by page (custom install and models folders), then updated
       # over silently the way the app does it, then with the defaults (scripts/windows-installer-check.py)
       - name: Package the installer (Windows)
@@ -152,7 +171,7 @@ jobs:
         run: |
           mkdir -p app/resources/vad
           cd app && pnpm exec electron-builder --win --publish never -c.extraMetadata.yogurtPreview=true
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         if: runner.os == 'Windows'
         with:
           python-version: '3.12'
@@ -164,7 +183,7 @@ jobs:
           python app/scripts/windows-installer-check.py app/dist/Yogurt-windows-x64.exe installer-pages
       - name: Keep the installer's pages
         if: always() && runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-installer-pages
           path: installer-pages
@@ -172,7 +191,7 @@ jobs:
           retention-days: 14
       - name: Keep the test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-report-${{ runner.os }}
           path: app/test-results

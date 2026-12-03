@@ -13,6 +13,7 @@ import { t } from '../../../shared/i18n'
 import { useLanguage } from '../i18n'
 import { transcriptRowKey, transcriptSpeaker, bubbles, clock, echoRuns, lineAt, recentRuns, stableKeys, turns, withLive, type LiveSaid } from '../../../shared/transcript'
 import { TranscriptFind } from './TranscriptFind'
+import { TranscriptEditor } from './TranscriptEditor'
 import { copyAsShown } from '../transcriptCopy'
 import { Player, type PlayerHandle } from './Player'
 import { attachPlayerVisibility } from '../playerVisibility'
@@ -195,6 +196,13 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   const timeline = useMemo(() => echoRuns(withLive(allLines, liveSaid)).filter(run => !run.echo), [allLines, liveSaid])
   const lines = useMemo(() => echoRuns(allLines).filter(run => !run.echo).flatMap(run => run.lines), [allLines])
   const [finding, setFinding] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [editId, setEditId] = useState<number>()
+  const canEdit = inline && !recording && !processing && savedLines.some(line => line.id && !line.hidden)
+  const editable = canEdit && editing
+  const editedLine = editable ? savedLines.find(line => line.id === editId && !line.hidden) : undefined
+  const editorSpeakers = editedLine ? [...new Set(savedLines.filter(line => line.track === editedLine.track && !line.hidden).map(line => line.speaker))] : []
+  useEffect(() => { setEditing(false); setEditId(undefined) }, [id, canEdit])
   // a long recording draws its latest lines; the earlier ones on request (recentRuns)
   const [showAll, setShowAll] = useState(false)
   useEffect(() => { setFinding(false); setShowAll(false) }, [id])
@@ -401,6 +409,12 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
     <Surface style={{ '--playback-inset': `${playbackInset}px` } as CSSProperties} data-testid="transcript-panel" aria-label={t('Transcript')} onKeyDown={(e) => { if (!inline && e.key === 'Escape') { e.stopPropagation(); onClose?.() } }}
       className={inline ? 'transcript-inline' : 'chat-in pointer-events-auto absolute inset-x-0 bottom-1 z-20 mx-auto flex h-[min(44vh,480px)] w-[min(720px,calc(100%-48px))] flex-col rounded-xl border border-line bg-float shadow-[var(--shadow)]'}>
       <TranscriptFind key={id} lines={lines} list={list} active={active} playbackInset={playbackInset} beforeScroll={() => visibility.current?.programmatic()} onFinding={find} toolbar={toolbar} onClose={!inline ? onClose : undefined} />
+      {canEdit && <div className="transcript-edit-bar">
+        <button type="button" className="ghost-btn" aria-pressed={editable} onClick={() => { setEditing(!editing); setEditId(undefined) }}>{editable ? t('Done editing') : t('Edit transcript')}</button>
+        {editable && !editedLine && <span className="settings-description">{t('Choose a line to edit its text or speaker group.')}</span>}
+      </div>}
+      {editedLine && editedLine.id && <TranscriptEditor key={editedLine.id} line={{ ...editedLine, id: editedLine.id }} speakers={editorSpeakers}
+        onSave={edit => window.yogurt.transcript.edit(id, edit)} onClose={() => setEditId(undefined)} />}
       <div className="transcript-scroll-wrap relative flex min-h-0 flex-1 flex-col">
         <ScrollFade enabled={active && loaded}><ol id="transcript-lines" data-loaded={loaded} data-loading-phase={loadingPhase} data-testid="transcript" data-replacing={replacing&&processing} ref={list} onScroll={onScroll} onWheel={theirs} onTouchStart={theirs} onPointerDown={theirs} onKeyDownCapture={theirs} onKeyDown={onKeyDown} onCopy={copyAsShown} className="loading-content transcript-loading-content flex flex-1 flex-col gap-2 overflow-y-auto px-4 pb-4 pt-2 text-sm leading-[1.55]">
           {!empty && noticeContent && <li className="transcription-notice-slot">{noticeContent}</li>}
@@ -438,6 +452,8 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
                         <Fragment key={k}>{i > 0 && ' '}
                           <Row line={x} focused={k === focusedKey} name={who(x)}
                             playing={k === shownKey} playable={playable} focusable={k === tabKey} arrived={!x.previous&&live.current.has(k) ? (previewed(x) ? 'settle' : 'fade') : null} onPlay={onPlay} onFocusLine={setFocusKey} />
+                          {editable && x.id && x.id > 0 && <button type="button" className="ghost-btn transcript-line-edit"
+                            aria-label={t('Edit transcript line at {time}', { time: clock(x.startMs) })} onClick={() => setEditId(x.id)}>{t('Edit')}</button>}
                         </Fragment>
                       )
                     })}

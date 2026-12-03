@@ -13,6 +13,7 @@ const HELPERS = {
 /** The entitlements file for a helper; null for everything else (Electron's own files) */
 function helperEntitlements(file, buildDir) {
   if (!file.includes('/Contents/Resources/bin/')) return null
+  if (file.includes('/Contents/Resources/bin/nemotron/')) return join(buildDir, 'entitlements.none.plist')
   const name = HELPERS[basename(file)]
   // a new helper must say what it needs, rather than get the app's set by accident
   if (!name) throw new Error(`no entitlements chosen for ${file} (scripts/sign.cjs)`)

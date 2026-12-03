@@ -54,6 +54,8 @@ export function hookVoices(p: {
   /** the recorder, which decodes its own files */
   helper: () => string
   tellApart: TellApart
+  /** Complete partially named calls by voice for the full-track engine. */
+  fillNamed?: boolean
   /** lines got their names: the window reads them again, and the summary may be due */
   changed: (id: string) => void
   /** off: nothing runs (fake mode, unless a test asks for voices) */
@@ -74,13 +76,13 @@ export function hookVoices(p: {
     const lines = all.filter(s => s.track === track)
     // a call whose app names people is left to those names: on call audio one voice can sound like two, and a number
     // beside the real names (the same person as Speaker 1 and Speaker 2) is worse than no name
-    const named = !room && lines.some(s => !unnamed(s.speaker) && !LABEL.test(s.speaker!))
+    const named = !p.fillNamed && !room && lines.some(s => !unnamed(s.speaker) && !LABEL.test(s.speaker!))
     return { room, track, open: room ? micBlank : unnamed, fill, named, lines }
   }
   /** a finished meeting with lines still to name */
   const due = (id: string) => {
     const m = p.store.meeting(id)
-    if (!m || m.state === 'recording') return false
+    if (!m || m.state === 'recording' || m.externalTranscription) return false
     const side = sideOf(id)
     return !side.named && side.lines.some(s => side.open(s.speaker))
   }

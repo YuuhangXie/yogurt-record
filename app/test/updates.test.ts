@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { isPreviewBuild, updatesOn } from '../src/main/updates'
+import { updatesDisabledByBuild, updatesOn } from '../src/main/updates'
 
 const installed = { packaged: true, fake: false, profile: false, feed: true }
 
@@ -30,8 +30,9 @@ it('a preview build (unsigned, never released) never looks for new versions, on 
 })
 
 it('a preview build is told by its package.json; a release build or anything unreadable is not one', () => {
-  expect(isPreviewBuild(JSON.stringify({ name: 'yogurt', yogurtPreview: true }))).toBe(true)
-  expect(isPreviewBuild(JSON.stringify({ name: 'yogurt' }))).toBe(false)
-  expect(isPreviewBuild('')).toBe(false)
+  expect(updatesDisabledByBuild(JSON.stringify({ name: 'yogurt', yogurtPreview: true }))).toBe(true)
+  expect(updatesDisabledByBuild(JSON.stringify({ name: 'yogurt', yogurtPrivateRelease: true }))).toBe(true)
+  expect(updatesDisabledByBuild(JSON.stringify({ name: 'yogurt' }))).toBe(false)
+  expect(updatesDisabledByBuild('')).toBe(false)
 })
 

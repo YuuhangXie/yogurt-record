@@ -33,8 +33,11 @@ export function updatesOn(o: { packaged: boolean; fake: boolean; profile: boolea
 }
 
 /** preview.yml marks a build made by hand (not for a release) in the packaged package.json */
-export const isPreviewBuild = (packageJson: string): boolean => {
-  try { return JSON.parse(packageJson).yogurtPreview === true } catch { return false }
+export const updatesDisabledByBuild = (packageJson: string): boolean => {
+  try {
+    const build = JSON.parse(packageJson)
+    return build.yogurtPreview === true || build.yogurtPrivateRelease === true
+  } catch { return false }
 }
 
 let updater: AppUpdater | undefined

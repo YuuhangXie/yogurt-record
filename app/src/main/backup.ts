@@ -78,7 +78,8 @@ function plans(into: DatabaseSync, from: DatabaseSync, list: Array<{ table: stri
     const ownNumber = pks.length === 1 && pks[0].type.toUpperCase() === 'INTEGER' ? pks[0].name : undefined
     const have = new Set(columns(from, table).map((c) => c.name))
     const cols = mine.map((c) => c.name).filter((c) => have.has(c) && c !== ownNumber)
-    return { table, cols, read: from.prepare(`SELECT ${cols.map(q).join(', ')} FROM ${q(table)} WHERE ${q(column)} = ?`),
+    const sourceId = table === 'segments' && have.has('id') ? ', id AS backup_segment_id' : ''
+    return { table, cols, read: from.prepare(`SELECT ${cols.map(q).join(', ')}${sourceId} FROM ${q(table)} WHERE ${q(column)} = ?`),
       write: into.prepare(`INSERT INTO ${q(table)} (${cols.map(q).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`) }
   })
 }
@@ -99,6 +100,9 @@ export function mergeBackup(into: DatabaseSync, from: DatabaseSync): { added: st
   const lettered = tables(from).has('speakers')
   const plan = plans(into, from, [{ table: 'meetings', column: 'id' }, ...meetingTables(into)])
   const carried = plans(into, from, carriedTables(into))
+  const corrected = tables(from).has('transcript_corrections') && tables(into).has('transcript_corrections')
+  const readCorrection = corrected ? from.prepare('SELECT original_text, replacement, speaker_set, speaker FROM transcript_corrections WHERE segment_id=?') : undefined
+  const saveCorrection = corrected ? into.prepare('INSERT INTO transcript_corrections VALUES (?,?,?,?,?)') : undefined
   const chatTables = carried.filter((p) => p.table !== 'folders'), folderTable = carried.filter((p) => p.table === 'folders')
   into.exec('BEGIN')
   try {
@@ -116,6 +120,8 @@ export function mergeBackup(into: DatabaseSync, from: DatabaseSync): { added: st
           if (p.table === 'segments') {
             const s = into.prepare('SELECT hidden, text FROM segments WHERE rowid = ?').get(r.lastInsertRowid) as Row | undefined
             if (s && Number(s.hidden) === 1) into.prepare("INSERT INTO segments_fts(segments_fts, rowid, text) VALUES ('delete', ?, ?)").run(r.lastInsertRowid, s.text)
+            const correction = row.backup_segment_id == null ? undefined : readCorrection?.get(row.backup_segment_id)
+            if (correction) saveCorrection?.run(r.lastInsertRowid, correction.original_text, correction.replacement, correction.speaker_set, segmentSpeaker(correction.speaker))
           }
         }
       }

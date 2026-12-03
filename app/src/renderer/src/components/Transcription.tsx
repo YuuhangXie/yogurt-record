@@ -17,12 +17,12 @@ export type TranscriptNotice =
   | { kind: 'after-call' }
   | { kind: 'manual-call' }
   | { kind: 'waiting'; state: 'waiting-model' | 'waiting-recording' }
-  | { kind: 'transcribe'; state?: 'manual' | 'stopped' | 'error'; run: () => void; disabled: boolean }
+  | { kind: 'transcribe'; state?: 'manual' | 'stopped' | 'error' | 'correction-conflict'; run: () => void; disabled: boolean }
   | { kind: 'upload'; run: () => void }
 
 export function transcriptionNotice(state: TranscriptionState | null | undefined, run: () => void, disabled: boolean): TranscriptNotice | undefined {
   if (state === 'waiting-model' || state === 'waiting-recording') return { kind: 'waiting', state }
-  if (!state || state === 'manual' || state === 'stopped' || state === 'error') return { kind: 'transcribe', state: state ?? undefined, run, disabled }
+  if (!state || state === 'manual' || state === 'stopped' || state === 'error' || state === 'correction-conflict') return { kind: 'transcribe', state: state ?? undefined, run, disabled }
 }
 
 export function TranscriptionNotice({ notice, centered, hasLines }: { notice: TranscriptNotice; centered: boolean; hasLines: boolean }) {
@@ -41,5 +41,6 @@ export function TranscriptionNotice({ notice, centered, hasLines }: { notice: Tr
     className={centered ? 'transcript-empty-notice' : 'summary-stopped transcription-notice'}>
     {message && <p role={upload ? undefined : 'status'}>{message}</p>}
     {button}
+    {notice.kind === 'transcribe' && notice.state === 'error' && <button type="button" className="ghost-btn" onClick={() => window.yogurt.nav.go('/settings/recording')}>{t('Model settings')}</button>}
   </div>
 }

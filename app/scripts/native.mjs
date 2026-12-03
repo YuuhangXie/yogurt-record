@@ -9,8 +9,10 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stageNemotron } from './stage-nemotron.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
+await stageNemotron()
 if (process.platform === 'darwin') {
   const r = spawnSync('sh', [join(here, 'native.sh')], { stdio: 'inherit' })
   process.exit(r.status ?? 1)

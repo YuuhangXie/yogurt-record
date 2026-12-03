@@ -3,6 +3,8 @@ import { betaOn } from '../shared/beta'
 import { isLocale } from '../shared/i18n'
 import { spokenOf, type Spoken } from '../shared/spoken'
 import type { TranscriptionTiming, SummaryTiming } from '../shared/types'
+import type { ModelTask } from '../shared/modelProviders'
+import type { StoredProvider } from './modelProviders/preferences'
 
 /** theme: light or dark regardless of the system; follows the system when left out. language: the interface's, the computer's when left out */
 export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what the person is called in their meetings; their Mac's full name when left out */ myName?: string
@@ -20,6 +22,7 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   introSeen?: boolean
   /** The optional bigger notes model stays off until explicitly downloaded again. */
   notesUpgradeSkipped?: boolean
+  modelProviders?: Partial<Record<ModelTask, StoredProvider>>
   /** no screen sets this: "whisper" turns Parakeet off and transcribes as before it existed (also YOGURT_ASR=whisper) */
   asr?: string
   /** a meeting was in a language Parakeet doesn't cover: the bigger whisper for this computer is kept (and fetched where it is missing) */
@@ -98,7 +101,9 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
 export const spokenSetting = (s: Settings): Spoken => spokenOf(s.spoken)
 
 export const transcriptionTimingSetting = (s: Settings): TranscriptionTiming =>
-  s.transcriptionTiming === 'manual' || s.transcriptionTiming === 'after-call' || s.transcriptionTiming === 'live' ? s.transcriptionTiming : s.liveTranscript === false ? 'after-call' : 'live'
+  s.transcriptionTiming === 'manual' ? 'manual' :
+    s.modelProviders?.transcription?.mode === 'external' ? 'after-call' :
+    s.transcriptionTiming === 'after-call' || s.transcriptionTiming === 'live' ? s.transcriptionTiming : s.liveTranscript === false ? 'after-call' : 'live'
 export const summaryTimingSetting = (s: Settings): SummaryTiming => s.summaryTiming === 'manual' ? 'manual' : 'after-call'
 
 export const summaryLanguageSetting = (s: Settings): string => isLocale(s.summaryLanguage) ? s.summaryLanguage : ''

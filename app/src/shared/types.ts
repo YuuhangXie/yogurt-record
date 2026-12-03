@@ -1,4 +1,5 @@
 import type { ModelInventory, RemoveModelResult } from './models'
+import type { TranscriptEdit, TranscriptEditResult } from './transcriptEdits'
 export type TranscriptionTiming = 'live' | 'after-call' | 'manual'
 export type SummaryTiming = 'after-call' | 'manual'
 import type { CompanionStatus } from './companion'
@@ -43,6 +44,11 @@ export type YogurtApi = {
   fake: boolean
   /** whether to show iPhone pairing in Settings */
   phone: boolean
+  modelProviders: {
+    get(): Promise<import('./modelProviders').ProviderPreferences>
+    test(task: import('./modelProviders').ModelTask, input: import('./modelProviders').ProviderInput): Promise<import('./modelProviders').ProviderResult>
+    save(task: import('./modelProviders').ModelTask, input: import('./modelProviders').ProviderInput): Promise<import('./modelProviders').ProviderResult>
+  }
   models: {
     list(): Promise<ModelInventory>
     remove(id: string): Promise<RemoveModelResult>
@@ -142,6 +148,7 @@ export type YogurtApi = {
     get(meetingId: string, o?: { hidden?: boolean; last?: number }): Promise<Segment[]>
     /** brings hidden lines back: the ones given, or all of the meeting's */
     restore(meetingId: string, ids?: number[]): Promise<void>
+    edit(meetingId: string, edit: TranscriptEdit): Promise<TranscriptEditResult>
     /** each line as it is saved (a me line a couple of seconds after it was said); returns the way to stop listening */
     onSegment(cb: (s: Omit<Segment, 'id'>) => void): () => void
     /** the meeting's saved lines changed (names from the call after it, echo lines shown again): read them again with get */

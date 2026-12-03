@@ -1,3 +1,4 @@
+import { ModelProviderSettings } from '../components/ModelProviderSettings'
 import { ModelsSettings } from '../components/ModelsSettings'
 import type { SettingsSection } from '../../../shared/routes'
 import { TRASH_DAYS } from '../../../shared/trash'
@@ -89,6 +90,11 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
   const section = sectionFor(focus)
   const [perms, setPerms] = useState<PermissionStatus>()
   const [prefs, setPrefs] = useState<Awaited<ReturnType<typeof window.yogurt.settings.get>>>()
+  const [externalSpeech, setExternalSpeech] = useState(false)
+  const updateExternalSpeech = useCallback((external: boolean) => {
+    setExternalSpeech(external)
+    void window.yogurt.settings.get().then(setPrefs).catch(console.error)
+  }, [])
   // The deep link takes focus after the loading mask lifts and scroll restoration finishes.
   const [storageReady, setStorageReady] = useState(false)
   const [name, setName] = useState('')
@@ -165,7 +171,7 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
     </>
   }
   const detectionOff = prefs?.detectMeetingsAutomatically === false
-  const transcriptionTiming = prefs?.transcriptionTiming ?? 'live'
+  const transcriptionTiming = externalSpeech && (!prefs || prefs.transcriptionTiming === 'live') ? 'after-call' : prefs?.transcriptionTiming ?? 'live'
   const summaryTiming = prefs?.summaryTiming ?? 'after-call'
   const transcriptionDescription = transcriptionTiming === 'live' ? t('Yogurt transcribes while you record.') : transcriptionTiming === 'after-call' ? t('Yogurt transcribes after you stop recording.') : t('You can transcribe each call when you are ready.')
   const summaryDescription = summaryTiming === 'after-call' ? t('Yogurt writes a summary when the transcript is ready.') : t('You can generate each summary when you are ready.')
@@ -257,6 +263,7 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
           <AboutYogurt />
         </>)}
         {page('recording', () => <>
+          <ModelProviderSettings onMode={updateExternalSpeech} />
           <div className="settings-group"><LoadingContent pending={!prefs} testId="settings-loading">
             <div className="settings-row">
               <span className="settings-label settings-row-copy">{t('Microphone')}</span>
@@ -272,7 +279,7 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
                   const value = e.target.value as typeof transcriptionTiming
                   void general.save(async () => { await window.yogurt.settings.setTranscriptionTiming(value); setPrefs(p => p && { ...p, transcriptionTiming: value, liveTranscript: value === 'live' }) }, 'transcription-timing-retry')
                 }}>
-                  <option value="live">{t('During the call')}</option>
+                  <option value="live" disabled={externalSpeech}>{t('During the call')}</option>
                   <option value="after-call">{t('After the call')}</option>
                   <option value="manual">{t('Manually')}</option>
                 </select>

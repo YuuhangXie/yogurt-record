@@ -1,0 +1,76 @@
+import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const main = join(import.meta.dirname, '../out/main/index.js')
+
+test('saves the selected provider across restarts and edits a saved transcript', async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'yogurt-providers-'))
+  writeFileSync(join(profile, 'settings.json'), JSON.stringify({ welcomed: true }))
+  const paths: string[] = []
+  const api = createServer((request, response) => {
+    paths.push(request.url ?? '')
+    request.resume()
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ choices: [{ message: { content: 'OK.' } }] }))
+  })
+  await new Promise<void>(resolve => api.listen(0, '127.0.0.1', resolve))
+  const address = api.address()
+  if (!address || typeof address === 'string') throw new Error('Test server has no port')
+  const launch = () => electron.launch({ args: [main], env: { ...process.env, YOGURT_FAKE: '1', YOGURT_USER_DATA: profile } })
+  let app: ElectronApplication | undefined
+  try {
+    app = await launch()
+    let page = await app.firstWindow()
+    await expect(page.getByTestId('home')).toBeVisible()
+    await page.evaluate(() => window.yogurt.nav.go('/settings/recording'))
+    let summary = page.getByTestId('model-provider-summary')
+    await expect(summary.getByLabel('Summary model')).toHaveValue('local')
+    await expect(page.getByTestId('model-provider-transcription').getByLabel('Transcription model')).toHaveValue('local')
+    expect(paths).toEqual([])
+    await summary.getByLabel('Summary model').selectOption('external')
+    await summary.getByLabel('API endpoint').fill(`http://127.0.0.1:${address.port}/v1`)
+    await summary.getByLabel('Model ID').fill('test-model')
+    await summary.getByRole('button', { name: 'Test connection' }).click()
+    await expect(summary.getByRole('status')).toHaveText('Connection succeeded.')
+    expect(paths).toEqual(['/v1/chat/completions'])
+    await summary.getByRole('button', { name: 'Save' }).click()
+    await expect(summary.getByRole('status')).toHaveText('Model preference saved.')
+    const [meeting] = await app.evaluate(() => (globalThis as unknown as { __fake__: { chatMeetings(): Promise<string[]> } }).__fake__.chatMeetings())
+    await app.close()
+    app = await launch()
+    page = await app.firstWindow()
+    await expect(page.getByTestId('home')).toBeVisible()
+    await page.evaluate(() => window.yogurt.nav.go('/settings/recording'))
+    summary = page.getByTestId('model-provider-summary')
+    await expect(summary.getByLabel('Summary model')).toHaveValue('external')
+    await page.evaluate(id => window.yogurt.nav.go('/note/' + id), meeting)
+    await page.getByTestId('note-transcript-toggle').click()
+    await page.getByRole('button', { name: 'Edit transcript', exact: true }).click()
+    await page.getByRole('button', { name: /Edit transcript line at/ }).nth(1).click()
+    const edit = page.getByRole('form', { name: 'Edit transcript' })
+    await edit.getByLabel('Transcript text').fill('本季度报价 twenty dollars per seat。')
+    await edit.getByLabel('Speaker group', { exact: true }).selectOption(':new')
+    await edit.getByLabel('Speaker name').fill('林')
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByTestId('transcript-text').filter({ hasText: '本季度报价' })).toBeVisible()
+    await expect(page.getByTestId('transcript-who').filter({ hasText: '林' })).toBeVisible()
+    await page.getByRole('button', { name: /Edit transcript line at/ }).nth(3).click()
+    await edit.getByLabel('Edit transcript', { exact: true }).selectOption('rename')
+    await edit.getByLabel('Speaker name').fill('周')
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByTestId('transcript-who').filter({ hasText: '周' })).toBeVisible()
+    await page.getByRole('button', { name: /Edit transcript line at/ }).nth(3).click()
+    await edit.getByLabel('Edit transcript', { exact: true }).selectOption('merge')
+    await edit.getByLabel('Merge into').selectOption('林')
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByTestId('transcript-who').filter({ hasText: '林' })).toHaveCount(2)
+  } finally {
+    await app?.close()
+    api.closeAllConnections()
+    await new Promise<void>(resolve => api.close(() => resolve()))
+    rmSync(profile, { recursive: true, force: true })
+  }
+})

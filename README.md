@@ -15,17 +15,11 @@ Yogurt records your microphone and call audio, then transcribes and summarizes o
 
 ## Why
 
-Our conversations should be our own business. Good notes shouldn't need third-party servers or an account. That's why we built Yogurt to record, transcribe and summarize on your computer. It goes online only to download models and check for updates.
+Our conversations should be our own business. Good notes shouldn't need third-party servers or an account. Yogurt records, transcribes and summarizes on your computer by default.
 
 ## Download
 
-Yogurt is free for [Mac](https://github.com/FrigadeHQ/yogurt/releases/latest/download/Yogurt-mac-arm64.dmg), [Windows](https://github.com/FrigadeHQ/yogurt/releases/latest/download/Yogurt-windows-x64-setup.exe) and [Linux](https://github.com/FrigadeHQ/yogurt/releases/latest/download/Yogurt-linux-x86_64-setup.AppImage).
-
-On a Mac you can also use [Homebrew](https://brew.sh).
-
-```sh
-brew install --cask frigadehq/yogurt/yogurt
-```
+Signed installers for this edition are published to [GitHub Releases](https://github.com/YuuhangXie/yogurt-meetings/releases). Apple Silicon macOS and Windows x64 previews are available in [GitHub Actions](https://github.com/YuuhangXie/yogurt-meetings/actions/workflows/preview.yml).
 
 ## What it does
 
@@ -52,7 +46,7 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 2. **Transcribe.** Yogurt uses whisper.cpp and, on supported Macs, Apple SpeechAnalyzer.
 3. **Summarize and ask.** A local open-weight model runs through llama.cpp.
 
-Meeting data stays local; Yogurt goes online for model downloads and update checks.
+In **Settings → Recording & Notes → Model providers**, you can separately choose a local model or an external API for transcription and summaries. External transcription uses a Qwen speech endpoint after recording. External summaries send the transcript and notes to a configured OpenAI-compatible endpoint. Your selection is saved across restarts. If a request fails, you can retry or switch providers in Settings. In the transcript, choose **Edit transcript** to correct a line, reassign it to a speaker, rename a group or merge two groups.
 
 <details><summary>Where your meetings, recordings, settings and models are stored</summary>
 
@@ -100,7 +94,7 @@ Meeting data stays local; Yogurt goes online for model downloads and update chec
 
 <br>
 
-> Yes. After a one-time download of the AI models, transcription and summaries run locally on your computer.
+> Yes. After a one-time model download, the default local settings let you transcribe and summarize on your computer without an internet connection.
 
 </details>
 
@@ -180,7 +174,7 @@ Meeting data stays local; Yogurt goes online for model downloads and update chec
 
 <br>
 
-> Transcription uses Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) for the 25 languages it covers and Whisper for the rest, both through whisper.cpp; Whisper is large-v3-turbo or a smaller model depending on your computer. On supported Macs, Apple SpeechAnalyzer supplies live words while Parakeet or Whisper produces the saved transcript. After a meeting, the other side's speakers are told apart by voice with TitaNet Large (NVIDIA, CC BY 4.0) through sherpa-onnx and ONNX Runtime. Summaries and answers use a local open-weight model from the Gemma 4, gpt-oss or Qwen3 families, chosen for your hardware and run through llama.cpp. The app uses Electron and needs no account.
+> Local transcription uses Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) for the languages it covers and Whisper for the rest. On supported Macs, Apple SpeechAnalyzer can supply live words. Local speaker grouping uses Nemotron 3 Diarization (NVIDIA, OpenMDW 1.1) on Apple Silicon macOS and Windows x64. Other builds use the optional TitaNet Large (NVIDIA, CC BY 4.0) speaker model. Local summaries and answers use a Gemma 4, gpt-oss or Qwen3 model chosen for your hardware and run through llama.cpp.
 
 </details>
 
@@ -188,7 +182,7 @@ Meeting data stays local; Yogurt goes online for model downloads and update chec
 
 <br>
 
-> **Spoken language** is English only by default. For other languages, pick **Other language** in **Settings → Recording & notes → Language**, or from the **English** menu under a note before or during recording. It starts on **Auto**, which hears the language for you; if your meetings are all in one language, pick it from the list of 99 instead. A language you pick is never guessed, so no line comes out in a language that was misheard.
+> **Spoken language** starts on **Auto** for new installations. You can choose a specific language in **Settings → Language**, or use the language menu on a note before or during recording.
 >
 > On Auto, you and the other side of the call can each speak your own language, and Yogurt follows along when someone switches languages mid-meeting. Summaries follow the meeting’s main language, or the one you pick in **Settings → Summary language**. Answers in Ask follow your question’s language. Settings also offers 32 app languages.
 

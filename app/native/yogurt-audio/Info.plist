@@ -3,6 +3,6 @@
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>so.yogurt.audio-helper</string>
   <key>CFBundleName</key><string>Yogurt</string>
-  <key>NSMicrophoneUsageDescription</key><string>Yogurt records your voice in meetings so it can write the transcript and your notes. Nothing leaves your Mac.</string>
-  <key>NSAudioCaptureUsageDescription</key><string>Yogurt records the sound of your calls so it can write down what others say. Nothing leaves your Mac.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Yogurt records your voice to transcribe your meetings using the model you choose in Settings.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Yogurt records call audio to transcribe other participants using the model you choose in Settings.</string>
 </dict></plist>

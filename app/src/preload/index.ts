@@ -14,6 +14,11 @@ const api: YogurtApi = {
   capabilities: capabilities(platformOf(process.platform, process.env)),
   fake: process.env.YOGURT_FAKE === '1',
   phone: phoneCompanionOn(process.env),
+  modelProviders: {
+    get: () => ipcRenderer.invoke('model-providers:get'),
+    test: (task, input) => ipcRenderer.invoke('model-providers:test', task, input),
+    save: (task, input) => ipcRenderer.invoke('model-providers:save', task, input),
+  },
   models: {
     list: () => ipcRenderer.invoke('models:list'),
     remove: id => ipcRenderer.invoke('models:remove', id),
@@ -115,6 +120,7 @@ const api: YogurtApi = {
     stop: id => ipcRenderer.invoke('transcript:stop',id),
     get: (id, o) => ipcRenderer.invoke('transcript:get', id, o),
     restore: (id, ids) => ipcRenderer.invoke('transcript:restore', id, ids),
+    edit: (id, edit) => ipcRenderer.invoke('transcript:edit', id, edit),
     onSegment: (cb) => {
       const on = (_e: unknown, seg: Parameters<typeof cb>[0]) => cb(seg)
       ipcRenderer.on('transcript:segment', on)

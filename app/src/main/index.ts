@@ -1,3 +1,8 @@
+import { nemotronBinary, nemotronModel, nemotronProcess } from './voices/nemotron'
+import type { TranscriptEdit, TranscriptEditResult } from '../shared/transcriptEdits'
+import { hookModelProviders } from './modelProviders/ipc'
+import { externalSummary } from './modelProviders/summary'
+import { externalTranscript } from './modelProviders/transcription'
 import { createModelStorage, modelsInUse } from './models'
 import { importPhoneRecording } from './companion/phoneImport'
 import { loadWindowState, placeWindow, saveWindowState } from './windowState'
@@ -107,7 +112,7 @@ import { quitCalledOff, quitting, recordingQuitGuard, started as startedAfterQui
 import { deleteRecording } from './deleteRecording'
 import { AUDIO_SCHEME, audioExts, createAudioHandler, playbackFile, trackFile, type AudioExt } from './audio'
 import { helperDecode, wavDecode } from './asr/backfill'
-import { finishQuit, hookUpdates, isPreviewBuild, updatesOn } from './updates'
+import { finishQuit, hookUpdates, updatesDisabledByBuild, updatesOn } from './updates'
 import { companionDeviceName } from './companion/deviceName'
 import { createCompanion, type Companion } from './companion'
 import { askSources } from './companion/handlers'
@@ -718,6 +723,14 @@ app.whenReady().then(() => {
   storeRef = store
   store.markInterrupted()
   const settingsFile = join(userDataDir(), 'settings.json')
+  const initialSettings = loadSettings(settingsFile)
+  if (!isFake() && initialSettings.spoken === undefined && !initialSettings.introSeen && !initialSettings.welcomed) {
+    updateSettings(settingsFile, { spoken: 'multi' })
+  }
+  const providerPreferences = hookModelProviders(settingsFile, () => win, () => {
+    queue.modelArrived(); savedTranscriptions.resume(); win?.webContents.send('meetings:changed')
+  })
+  const usesExternal = (task: 'transcription' | 'summary') => providerPreferences.get()[task].mode === 'external'
   initMeetings(store, () => loadSettings(settingsFile))
   // the person's own names, never given to the other side: the one in Settings and the Mac's
   setCalendarSelection(() => loadSettings(settingsFile))
@@ -774,7 +787,7 @@ app.whenReady().then(() => {
     queued: () => { void savedTranscriptions.pump() },
     // the mic without the other side's echo is kept beside the recording, for listening back (#166)
     meetingDir: (id) => join(userDataDir(), 'meetings', id),
-    // English only (the default) or Multi-language, read on each chunk so the footer's picker counts at once
+    // Read the spoken-language preference on each chunk so the footer's picker counts at once
     spoken: () => spokenSetting(loadSettings(settingsFile)),
     // Apple's on-device speech for the live words (macOS 26, Apple Silicon); fake mode has a stand-in when a test asks
     speech: {
@@ -805,6 +818,22 @@ app.whenReady().then(() => {
     win?.webContents.send('transcript:speakers', id)
     sendWidgetTranscript('transcript:speakers', id)
     notes.refresh(id)
+  })
+  ipcMain.handle('transcript:edit', (event, id: unknown, edit: unknown): TranscriptEditResult => {
+    if (event.sender !== win?.webContents || !isId(id) || stopSavePending(id)) return 'unavailable'
+    try {
+      const result = store.editTranscript(id, edit as TranscriptEdit)
+      if (result === 'saved') {
+        void indexer.schedule()
+        win?.webContents.send('transcript:speakers', id)
+        sendWidgetTranscript('transcript:speakers', id)
+        notes.refresh(id)
+      }
+      return result
+    } catch (error) {
+      console.error('Could not save a transcript edit', error)
+      return 'failed'
+    }
   })
   // each meeting's audio lives in its own folder; a crash keeps what was recorded up to the last 5 s flush
   hookCapture({ dirOf: (id) => join(userDataDir(), 'meetings', id), onStart: onMeetingStart, onStop: onMeetingStop, speech: (id) => speechLocaleFor(id),
@@ -838,10 +867,13 @@ app.whenReady().then(() => {
   // first run: the notes model lands after recording already works; jobs wait in the queue for it
   // the embedding model (meaning search across meetings) runs in the same worker and is let go with the notes model
   const embedder = createEmbedder({ engine, modelPath: () => setup.installed()?.embed, id: bundledCatalog.embedding.id, dims: bundledCatalog.embedding.dims })
-  const queue = createQueue({ recording: () => !!activeMeeting(), smallMac, idleMs: memory.idleMs, backlogMs: transcriptionBacklogMs, onIdle: async () => { await Promise.all([model.unload().catch(e => console.error('letting the notes model go failed', e)), embedder.unload()]) }, modelReady: () => !!setup.notesPath() })
+  const queue = createQueue({ recording: () => !!activeMeeting(), smallMac, idleMs: memory.idleMs, backlogMs: transcriptionBacklogMs, onIdle: async () => { await Promise.all([model.unload().catch(e => console.error('letting the notes model go failed', e)), embedder.unload()]) }, modelReady: kind => (kind === 'enhance' && usesExternal('summary')) || !!setup.notesPath() })
   // set once the voice model exists, further down
+  const nemotron = nemotronBinary()
+  const voiceCatalog = nemotron ? { ...bundledCatalog, voices: nemotronModel } : bundledCatalog
+  if (nemotron && !isFake() && loadSettings(settingsFile).tellSpeakersApart === undefined) updateSettings(settingsFile, { tellSpeakersApart: true })
   let voiceActivity: (() => { file: string; inUse: boolean; fraction?: number } | undefined) | undefined
-  const modelStorage = createModelStorage({ dir: modelsFolder(), catalog: loadCatalog({ bundled: bundledCatalog, licenses }),
+  const modelStorage = createModelStorage({ dir: modelsFolder(), catalog: loadCatalog({ bundled: voiceCatalog, licenses }),
     activity: () => {
       const activity = setup.modelActivity(), voice = voiceActivity?.()
       // the voice model counts as in use while Tell speakers apart is on, and as downloading while it is fetched
@@ -883,7 +915,7 @@ app.whenReady().then(() => {
   const speakersApart = () => tellsSpeakersApart(loadSettings(settingsFile)) || (isFake() && process.env.YOGURT_FAKE_VOICES === '1')
   // its model comes in the background once recording works, like the other models after the first (never in fake mode)
   const voicesModel = voiceModel({
-    item: bundledCatalog.voices, dir: modelsFolder(), download: modelDownloads(), on: speakersApart,
+    item: voiceCatalog.voices, dir: modelsFolder(), download: modelDownloads(), on: speakersApart,
     ready: () => !isFake() && setup.state.phase === 'ready',
     changed: state => win?.webContents.send('voices:state', state),
   })
@@ -900,7 +932,7 @@ app.whenReady().then(() => {
   // the slow part, listening, is done while the meeting records, so little is left when it stops (voices/precompute.ts).
   // Not on a small Mac: the speech models need its memory while it records, and the pass does it all afterwards
   const early = hookPrecompute({
-    store, on: () => !isFake() && !smallMac && speakersApart(), model: voicesModel.path, backlogMs: transcriptionBacklogMs,
+    store, on: () => !nemotron && !isFake() && !smallMac && speakersApart(), model: voicesModel.path, backlogMs: transcriptionBacklogMs,
     onStart: onMeetingStart, onStop: onMeetingStop,
     onAudio: (fn) => onCaptureStart((c, id) => fn(id, (cb) => c.on('pcm', (track, ms, samples) => cb(track, ms, samples)))),
     embed: embedProcess(join(__dirname, 'voices.js')), dirOf: (id) => join(userDataDir(), 'meetings', id),
@@ -911,7 +943,7 @@ app.whenReady().then(() => {
     trackFile: (id, track) => trackFile(meetingDir(id), track, audioKinds),
     passed: passedMeetings(join(userDataDir(), 'voices-passed.json')),
     meetings: () => store.meetings({ limit: 1000 }).filter(m => m.state === 'stopped' || m.state === 'done').map(m => m.id),
-    helper: audioHelperPath, tellApart: voicesProcess(join(__dirname, 'voices.js')),
+    helper: audioHelperPath, tellApart: nemotron ? nemotronProcess(nemotron) : voicesProcess(join(__dirname, 'voices.js')), fillNamed: !!nemotron,
     changed: (id) => { win?.webContents.send('transcript:speakers', id); sendWidgetTranscript('transcript:speakers', id); win?.webContents.send('meetings:changed'); notes.applyPeople(id) },
   })
   // every finished meeting, whenever its summary is written (or never): once its transcript and the call's names are in.
@@ -920,13 +952,20 @@ app.whenReady().then(() => {
     if (m.transcriptionDeferred) return
     void recordingFinished(m.id).then(() => transcriptFinished(m.id)).then(() => callNames.finished(m.id)).then(() => voices.run(m.id)).then(() => voices.catchUp()).catch((e) => console.error('voices: could not start after the meeting', e))
   })
+  const summaryModel = {
+    llm: async (signal?: AbortSignal) => {
+      const provider = providerPreferences.external('summary')
+      return provider ? externalSummary(provider, signal) : model.llm(signal)
+    },
+    needsLoad: () => !usesExternal('summary') && model.needsLoad(),
+  }
   const notes = hookNotes({
     voiced: (id) => voices.forSummary(id),
     summarized: id => { folderSuggestions.schedule(id); void removeRecording(id, true) },
     // Windows and Linux: a note waiting while the model loads says so (a Mac shows what it always did)
     showLoading: platform !== 'darwin',
     summaryLanguage: () => summaryLanguageSetting(loadSettings(settingsFile)),
-    store, queue, model, language: meetingLanguage, onStop: onMeetingStopSaved, named: (id) => callNames.finished(id), earlier: (id) => readAhead.parts(id), me,
+    store, queue, model: summaryModel, language: meetingLanguage, onStop: onMeetingStopSaved, named: (id) => callNames.finished(id), earlier: (id) => usesExternal('summary') ? [] : readAhead.parts(id), me,
     transcribed: async (id) => { await recordingFinished(id); await transcriptFinished(id) },
     send: (v) => win?.webContents.send('notes:changed', v),
     // the notes are written: the meeting goes into the library for chat across meetings
@@ -935,7 +974,7 @@ app.whenReady().then(() => {
   let finishing = false, discardUnsaved = false
   busyNow = () => !!activeMeeting() || queue.busy() || setup.state.phase === 'checking' || setup.state.phase === 'downloading'
   const savedTranscriptions = createSavedTranscriptions({
-    store, ready: () => !!setup.installed()?.asr, recording: () => !!activeMeeting() || !!resumingId || finishing, live: transcriptOpen,
+    store, ready: () => usesExternal('transcription') || !!setup.installed()?.asr, recording: () => !!activeMeeting() || !!resumingId || finishing, live: transcriptOpen,
     tracks: async id => {
       await recordingSettled(id)
       const tracks: Partial<Record<'me'|'them',AsyncIterable<Float32Array>>> = {}
@@ -946,7 +985,16 @@ app.whenReady().then(() => {
       }
       return tracks
     },
+    external: () => usesExternal('transcription'),
     transcribe: async (id, tracks, options) => {
+      if (options.external) {
+        const provider = providerPreferences.external('transcription')
+        if (!provider || !options.save) return false
+        const segments = await externalTranscript(id, tracks, provider, options.signal)
+        options.signal?.throwIfAborted()
+        options.save(segments)
+        return true
+      }
       await callNames.finished(id)
       return transcribeRecorded(id, tracks, undefined, { ...options, nameOf: callNames.savedNames(id) })
     },
@@ -969,7 +1017,7 @@ app.whenReady().then(() => {
   // meetings the small whisper read while the bigger one downloaded (a language Parakeet doesn't cover on a new install)
   rereads = createRereads({
     load: () => loadSettings(settingsFile).asrReread ?? [], save: (ids) => { updateSettings(settingsFile, { asrReread: ids }) },
-    ready: () => { const i = setup.installed(); return !!i?.lid && i.asr !== i.lid },
+    ready: () => { const i = setup.installed(); return !usesExternal('transcription') && !!i?.lid && i.asr !== i.lid },
     meeting: (id) => {
       const m = store.meeting(id)
       if (!m || m.trashedAt != null) return null
@@ -1564,7 +1612,7 @@ app.whenReady().then(() => {
   // new versions from GitHub Releases, downloaded in the background and installed on quit
   const updatesAvailable = updatesOn({ packaged: app.isPackaged, fake: isFake(), profile: !!process.env.YOGURT_USER_DATA, platform: process.platform, appImage: !!process.env.APPIMAGE,
     feed: app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
-    preview: app.isPackaged && isPreviewBuild((() => { try { return readFileSync(join(app.getAppPath(), 'package.json'), 'utf8') } catch { return '' } })()) })
+    preview: app.isPackaged && updatesDisabledByBuild((() => { try { return readFileSync(join(app.getAppPath(), 'package.json'), 'utf8') } catch { return '' } })()) })
   hookUpdates({ file: join(userDataDir(), 'settings.json'), available: updatesAvailable, recording: () => !!activeMeeting(), quiet: () => !!quietStart?.quiet(),
     // fake mode: a test pretends a version downloaded
     fake: isFake() && process.env.YOGURT_FAKE_UPDATE ? { version: process.env.YOGURT_FAKE_UPDATE, restarted: () => { updateRestarts++ } } : undefined })

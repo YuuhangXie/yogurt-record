@@ -17,8 +17,8 @@ On Linux, clone into a folder whose path has no spaces: Electron's sandbox can't
 ## Run it
 
 ```sh
-git clone https://github.com/FrigadeHQ/yogurt.git
-cd yogurt
+git clone https://github.com/YuuhangXie/yogurt-meetings.git
+cd yogurt-meetings
 pnpm install --frozen-lockfile
 pnpm -C app native   # builds the audio, system and transcription helpers (first time, and after they change)
 pnpm dev             # opens Yogurt from source
@@ -42,11 +42,25 @@ pnpm -C app e2e    # builds, then drives the app with Playwright in fake mode
 
 ```sh
 pnpm -C app build
-pnpm -C app exec electron-builder --mac   # or --win, --linux, on that platform
+pnpm -C app exec electron-builder --mac dmg --arm64 --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false -c.extraMetadata.yogurtPreview=true
+# On Windows, package with --win --x64 --publish never -c.extraMetadata.yogurtPreview=true instead.
 ```
 
-Installers land in `app/dist/`. They're unsigned unless signing is set up; see `app/scripts/release-mac.sh` for the Mac.
+Installers land in `app/dist/`. The local Mac preview uses an ad-hoc signature. The local Windows preview is unsigned.
 
-## Release
+## CI and release
 
-`sh app/scripts/release.sh X.Y.Z` sets the version, tags it and pushes. GitHub Actions builds Mac (signed and notarized), Windows and Linux, and publishes one release once all three pass. Installed copies update from it.
+- **CI** runs type checking, unit tests and desktop smoke tests on pull requests and changes to `main`. Select **Run all macOS desktop specs** on a manual run for the full suite.
+- **Preview builds** builds Apple Silicon macOS and Windows x64 installers on demand in GitHub Actions. Download the installers under **Artifacts** after the smoke checks pass.
+- **Release** verifies that an annotated release tag uses the version in `app/package.json` and points to a commit on `main`. It then builds signed packages and stages a GitHub Release draft with checksums. Publish the draft after reviewing the assets and notes.
+
+For a stable release, merge a version bump to `app/package.json` and run `sh app/scripts/release.sh X.Y.Z` from an up-to-date `main`. That command pushes only the annotated version tag. If signing or a smoke check fails, fix the setup and rerun the workflow before publishing.
+
+Configure signing credentials for the stable release job:
+
+| Platform | GitHub configuration |
+| --- | --- |
+| Apple Silicon macOS | Secrets `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID` |
+| Windows x64 | Variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `WINDOWS_PUBLISHER_NAME`, `WINDOWS_CERT_PROFILE`, `WINDOWS_SIGNING_ACCOUNT`, and `WINDOWS_SIGNING_ENDPOINT` |
+
+Put signing configuration in the `release-signing` environment when the repository plan supports it. Configure Azure Artifact Signing with a federated identity for this repository and environment. Private installers are downloaded by signed-in repository members. The builds keep the in-app updater disabled because GitHub requires credentials to read private release assets.

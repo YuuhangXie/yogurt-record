@@ -1,0 +1,17 @@
+export type ModelTask = 'transcription' | 'summary'
+
+export type ProviderPreference = {
+  mode: 'local' | 'external'
+  endpoint: string
+  model: string
+  hasKey: boolean
+}
+
+export type ProviderInput = Omit<ProviderPreference, 'hasKey'> & { apiKey?: string }
+export type ProviderPreferences = Record<ModelTask, ProviderPreference>
+export type ProviderResult = { ok: true } | { ok: false; error: 'invalid' | 'keychain' | 'authentication' | 'unreachable' | 'unsupported' }
+
+export const MODEL_DEFAULTS = {
+  transcription: { endpoint: '', model: 'qwen-audio-3.1-asr-flash' },
+  summary: { endpoint: 'https://api.openai.com/v1', model: '' },
+} satisfies Record<ModelTask, { endpoint: string; model: string }>
