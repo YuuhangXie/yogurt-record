@@ -3,6 +3,7 @@ import { t } from '../../../shared/i18n'
 import { transcriptSpeaker } from '../../../shared/transcript'
 import { MAX_EXPECTED_SPEAKERS, validSpeakerCount } from '../../../shared/transcriptEdits'
 import type { Segment } from '../../../shared/types'
+import { AUDIO_SPEAKER } from '../../../shared/audioUpload'
 
 function SpeakerName({ id, line }: { id: string; line: Segment }) {
   const shown = transcriptSpeaker(line)
@@ -41,6 +42,7 @@ export function SpeakerGroups({ id, lines, expected }: { id: string; lines: Segm
     if (!groups.has(key)) groups.set(key, line)
   }
   const count = input.trim() ? Number(input) : null
+  const detected = [...groups.values()].filter(line => line.speaker && line.speaker !== AUDIO_SPEAKER).length
   async function saveCount(event: FormEvent) {
     event.preventDefault()
     if (!validSpeakerCount(count)) return
@@ -58,8 +60,8 @@ export function SpeakerGroups({ id, lines, expected }: { id: string; lines: Segm
       <button className="workspace-button" disabled={saving || !validSpeakerCount(count) || count === expected}>{t('Save')}</button>
       {error && <p role="alert" className="settings-description">{t('The transcript could not be edited. Try again.')}</p>}
     </form>
-    <p className="settings-description">{t('Detected speaker groups')} <strong>{groups.size}</strong></p>
-    {expected != null && expected !== groups.size && <p className="settings-description">{t('Detected and expected speaker counts differ.')}</p>}
+    <p className="settings-description">{t('Detected speaker groups')} <strong>{detected}</strong></p>
+    {detected > 0 && expected != null && expected !== detected && <p className="settings-description">{t('Detected and expected speaker counts differ.')}</p>}
     {[...groups].map(([key, line]) => <SpeakerName key={key} id={id} line={line} />)}
   </>
 }

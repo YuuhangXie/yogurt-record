@@ -34,3 +34,28 @@ test('the native clock accepts only a valid time and keeps an incomplete upload 
     await expect(time).not.toHaveAttribute('aria-invalid', 'true')
   } finally { await app.close() }
 })
+
+test('a locally transcribed upload exposes speaker editing without reopening the note', async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'yogurt-upload-speakers-'))
+  const file = join(import.meta.dirname, 'fixtures/meeting-me.wav')
+  const app = await electron.launch({ args: [join(import.meta.dirname, '../out/main/index.js')], env: {
+    ...process.env, YOGURT_FAKE: '1', YOGURT_USER_DATA: profile,
+  } })
+  try {
+    const page = await app.firstWindow()
+    await app.evaluate(({ dialog }, path) => { Object.assign(dialog, { showOpenDialog: async () => ({ canceled: false, filePaths: [path] }) }) }, file)
+    await page.getByTestId('recording-choices').click()
+    await page.getByTestId('recording-upload').click()
+    const upload = page.getByTestId('audio-upload')
+    await upload.getByLabel('Start time', { exact: true }).fill('08:30')
+    await upload.getByLabel('Expected speakers').fill('3')
+    await upload.getByRole('button', { name: 'Transcribe', exact: true }).click()
+    await expect(page.getByTestId('note-state')).toBeVisible()
+    if (!await page.getByTestId('transcript-panel').isVisible()) await page.getByTestId('note-transcript-toggle').click()
+    await expect(page.getByTestId('transcript-text').first()).toBeVisible({ timeout: 30_000 })
+    const groups = page.locator('details.speaker-groups')
+    await groups.locator('summary').click({ timeout: 30_000 })
+    await expect(groups.getByLabel('Expected speakers')).toHaveValue('3')
+    await expect(page.getByRole('button', { name: 'Edit transcript', exact: true })).toBeVisible()
+  } finally { await app.close() }
+})

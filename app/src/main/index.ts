@@ -731,6 +731,10 @@ app.whenReady().then(() => {
     queue.modelArrived(); savedTranscriptions.resume(); win?.webContents.send('meetings:changed')
   })
   const usesExternal = (task: 'transcription' | 'summary') => providerPreferences.get()[task].mode === 'external'
+  const refreshSavedTranscript = (id: string) => {
+    win?.webContents.send('transcript:speakers', id)
+    sendWidgetTranscript('transcript:speakers', id)
+  }
   initMeetings(store, () => loadSettings(settingsFile))
   // the person's own names, never given to the other side: the one in Settings and the Mac's
   setCalendarSelection(() => loadSettings(settingsFile))
@@ -780,7 +784,7 @@ app.whenReady().then(() => {
     win?.webContents.send('transcript:segment', colored); sendWidgetTranscript('transcript:segment', colored)
   },
     nameOf: (id, a, b) => callNames.nameFor(id, a, b),
-    refresh: (id) => { win?.webContents.send('transcript:speakers', id); sendWidgetTranscript('transcript:speakers', id) },
+    refresh: refreshSavedTranscript,
     sendPartial: (part) => { win?.webContents.send('transcript:partial', part); sendWidgetTranscript('transcript:partial', part) },
     warn: (code) => tell({ t: 'warn', code }), pidFile: join(userDataDir(), 'whisper-server.pid'),
     // whisper-server went down mid-meeting (#127): the rest is read from the saved recording once the transcript is settled
@@ -958,7 +962,10 @@ app.whenReady().then(() => {
   // One transcribed later from its recording gets its turn then (savedTranscriptions)
   onMeetingStopSaved((m) => {
     if (m.transcriptionDeferred) return
-    void recordingFinished(m.id).then(() => transcriptFinished(m.id)).then(() => callNames.finished(m.id)).then(() => voices.run(m.id)).then(() => voices.catchUp()).catch((e) => console.error('voices: could not start after the meeting', e))
+    void recordingFinished(m.id).then(() => transcriptFinished(m.id)).then(() => {
+      refreshSavedTranscript(m.id)
+      return callNames.finished(m.id)
+    }).then(() => voices.run(m.id)).then(() => voices.catchUp()).catch((e) => console.error('voices: could not start after the meeting', e))
   })
   const summaryModel = {
     llm: async (signal?: AbortSignal) => {
@@ -1014,7 +1021,11 @@ app.whenReady().then(() => {
     },
     // a recording transcribed from its saved audio (an upload, a meeting transcribed after the call or by hand) is
     // finished too: its voices are told apart then, and its summary waits for them as after a meeting (notes/index.ts)
-    transcribed: id => { void voices.run(id) },
+    transcribed: (id, replaced) => {
+      // Live local lines are displayed before their database IDs are available.
+      if (!replaced) refreshSavedTranscript(id)
+      void voices.run(id)
+    },
     summarize: id => { void voices.forSummary(id).then(() => notes.writeAgain(id)); conversations.refresh() },
   })
   const uploads = hookAudioUploads({
