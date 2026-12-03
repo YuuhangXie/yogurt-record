@@ -1,0 +1,156 @@
+import { useEffect, useState } from 'react'
+import { t } from '../../../shared/i18n'
+import type { ScreenSource, ScreenSourceKind } from '../../../shared/screenRecording'
+import { Modal } from './Modal'
+import { Monitor } from './Icons'
+import { toasts } from './TrashToast'
+
+function record(id: string, stream: MediaStream) {
+  const api = window.yogurt.screenRecording
+  const recorder = new MediaRecorder(stream, {
+    mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp8') ? 'video/webm;codecs=vp8' : 'video/webm',
+    videoBitsPerSecond: 2_000_000,
+  })
+  const input = document.createElement('video'), canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  input.srcObject = stream
+  input.muted = true
+  let started = performance.now(), paused: number | undefined, elapsedPause = 0
+  let serial = Promise.resolve(), stopped = false
+  const frame = () => {
+    if (!ctx || !input.videoWidth || !input.videoHeight || recorder.state !== 'recording') return
+    const scale = Math.min(1, 1600 / input.videoWidth, 1000 / input.videoHeight)
+    canvas.width = Math.round(input.videoWidth * scale)
+    canvas.height = Math.round(input.videoHeight * scale)
+    ctx.drawImage(input, 0, 0, canvas.width, canvas.height)
+    const at = Math.max(0, Math.round(performance.now() - started - elapsedPause))
+    const image = new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.78))
+    serial = serial.then(async () => {
+      const jpeg = await image
+      if (jpeg) await api.frame(id, at, await jpeg.arrayBuffer())
+    }).catch(console.error)
+  }
+  const timer = setInterval(frame, 25_000)
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    frame()
+    if (recorder.state !== 'inactive') recorder.stop()
+  }
+  const off = api.onState(state => {
+    if (state.id !== id) return
+    if (state.state === 'stop') stop()
+    else if (state.state === 'pause' && recorder.state === 'recording') { paused = performance.now(); recorder.pause() }
+    else if (state.state === 'resume' && recorder.state === 'paused') {
+      elapsedPause += performance.now() - (paused ?? performance.now())
+      paused = undefined
+      recorder.resume()
+      frame()
+    }
+  })
+  recorder.ondataavailable = event => {
+    if (event.data.size) serial = serial.then(async () => api.append(id, await event.data.arrayBuffer())).catch(error => {
+      console.error('Screen recording write failed', error)
+      stop()
+    })
+  }
+  recorder.onstop = () => {
+    off()
+    clearInterval(timer)
+    input.pause()
+    input.srcObject = null
+    for (const track of stream.getTracks()) track.stop()
+    void serial.then(() => api.finish(id)).catch(error => {
+      console.error('Screen recording could not be saved', error)
+      toasts.add({ title: t('The video recording could not be saved.') })
+    })
+  }
+  recorder.onerror = stop
+  for (const track of stream.getVideoTracks()) track.addEventListener('ended', stop, { once: true })
+  try {
+    started = performance.now()
+    recorder.start(1500)
+    void input.play().then(frame, () => {})
+  } catch (error) {
+    clearInterval(timer)
+    off()
+    input.srcObject = null
+    throw error
+  }
+}
+
+export function ScreenRecordingDialog({ folderId, onClose }: { folderId?: string; onClose: () => void }) {
+  const [kind, setKind] = useState<ScreenSourceKind>('screen')
+  const [sources, setSources] = useState<ScreenSource[]>()
+  const [selected, setSelected] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    setSelected('')
+    setSources(undefined)
+    setFailed(false)
+    void window.yogurt.screenRecording.sources(kind).then(value => {
+      if (active) setSources(value)
+    }, () => { if (active) { setSources([]); setFailed(true) } })
+    return () => { active = false }
+  }, [kind])
+  const start = async () => {
+    setBusy(true)
+    setFailed(false)
+    let stream: MediaStream | undefined
+    let id: string | null = null
+    const api = window.yogurt.screenRecording
+    try {
+      if (!await api.select(selected)) throw new Error('Capture source changed')
+      stream = await navigator.mediaDevices.getDisplayMedia({ audio: false,
+        video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 24 } } })
+      id = await api.begin(folderId)
+      if (!id) throw new Error('Screen recording could not start')
+      record(id, stream)
+      onClose()
+    } catch {
+      for (const track of stream?.getTracks() ?? []) track.stop()
+      if (id) await api.finish(id).catch(() => {})
+      setFailed(true)
+    } finally { setBusy(false) }
+  }
+  const title = t('Record screen or window')
+  const settings = window.yogurt.platform === 'darwin' && (failed || sources?.length === 0)
+  return <Modal title={title} onCancel={onClose} busy={busy} testId="screen-recording-picker">
+    <div className="screen-picker">
+      <label>{t('Recording source')}
+        <select className="settings-select" disabled={busy} value={kind} onChange={e => setKind(e.target.value === 'window' ? 'window' : 'screen')}>
+          <option value="screen">{t('Screen')}</option><option value="window">{t('App window')}</option>
+        </select>
+      </label>
+      {sources?.length ? <div className="screen-source-grid" role="group" aria-label={t('Recording source')}>
+        {sources.map(source => <button key={source.id} type="button" className="screen-source workspace-button"
+          disabled={busy} aria-pressed={selected === source.id} onClick={() => setSelected(source.id)}>
+          {source.thumbnail ? <img src={source.thumbnail} alt="" /> : <Monitor size={25} aria-hidden="true" />}
+          <span title={source.name}>{source.name}</span>
+        </button>)}
+      </div> : <p className="settings-description" role="status">{sources ? t('No recording sources found.') : t('Loading…')}</p>}
+      {(failed || settings) && <p role={failed ? 'alert' : undefined} className="settings-description text-danger">{t('Screen recording could not start. Check your screen recording permission and try again.')}</p>}
+      {settings && <button type="button" className="workspace-button" onClick={() => void window.yogurt.permissions.open('systemAudio')}>{t('Open System Settings')}</button>}
+    </div>
+    <div className="modal-actions">
+      <button type="button" className="ghost-btn" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
+      <button type="button" className="workspace-button primary" disabled={busy || !selected} onClick={() => void start()}>{t('Record')}</button>
+    </div>
+  </Modal>
+}
+
+export function openScreenRecording(folderId?: string) {
+  document.dispatchEvent(new CustomEvent('screen-recording-open', { detail: { folderId } }))
+}
+
+export function ScreenRecordingHost() {
+  const [request, setRequest] = useState<{ folderId?: string }>()
+  useEffect(() => {
+    const open = (e: Event) => setRequest((e as CustomEvent<{ folderId?: string }>).detail)
+    document.addEventListener('screen-recording-open', open)
+    return () => document.removeEventListener('screen-recording-open', open)
+  }, [])
+  return request ? <ScreenRecordingDialog folderId={request.folderId} onClose={() => setRequest(undefined)} /> : null
+}

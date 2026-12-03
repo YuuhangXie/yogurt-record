@@ -25,7 +25,13 @@ export type Retrieved = { kind: Kind; filters: Filters; items: Item[] }
 /** words that say nothing about what to find */
 const STOP = new Set(('what when where which while who whom whose why how did does doing done the and for about say said says tell told was were are is that this these those with from have has had having our ours my mine you your yours they them their there here been being will would could should can may might any all some also into just like then than out get got its his her hers she him one two from please give show list want need know meeting meetings call calls talk talked talking mention mentioned think thought anything something everything really very much many more most other others same such only own over under again further once ' +
   'did not yes went going goes gone felt feel').split(' '))
-export const wordsOf = (q: string) => [...new Set(q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !STOP.has(w)))]
+const hanWords = new Intl.Segmenter('zh', { granularity: 'word' })
+const han = /\p{Script=Han}/u
+const stopHan = new Set(['什么', '哪个', '哪些', '怎么', '如何', '为什么', '需要', '是否', '有没有', '多少', '请问'])
+export const wordsOf = (q: string) => [...new Set(q.toLowerCase().replace(/(\p{Script=Han}+)/gu, ' $1 ').split(/[^\p{L}\p{N}]+/u)
+  .flatMap(w => han.test(w)
+    ? Array.from(hanWords.segment(w), part => part.segment).filter(part => [...part].length > 1 && !stopHan.has(part))
+    : w.length > 2 && !STOP.has(w) ? [w] : []))]
 
 type Deps = { store: Pick<Store, 'meeting' | 'notes'>; library: Library; indexer: Pick<Indexer, 'ensure' | 'vectors'>; embedder: Pick<Embedder, 'query' | 'ready'> }
 
@@ -68,8 +74,11 @@ export async function retrieve(d: Deps, question: string, o: { now: number; scop
 
   const lineAt = new Map<number, number>()
   const words = d.library.wordHits(wordsOf(filters.rest), narrowed ? ids : undefined, 300, lineAt).slice(0, EACH)
-  const q = d.embedder.ready() ? await d.embedder.query(o.context ? `${o.context}\n${question}` : question) : undefined
-  const near = q ? d.indexer.vectors().top(q, EACH, narrowed ? new Set(ids) : undefined) : []
+  const vectors = d.embedder.ready() ? d.indexer.vectors() : undefined
+  const q = vectors && ids.some(id => vectors.has(id))
+    ? await d.embedder.query(o.context ? `${o.context}\n${question}` : question).catch(() => undefined)
+    : undefined
+  const near = q && vectors ? vectors.top(q, EACH, narrowed ? new Set(ids) : undefined) : []
   let ranked = d.library.chunks(fuse([words, near])).filter((c) => byId.has(c.meetingId))
   // questions about a speaker: their own words first
   if (filters.people.length) ranked = [...ranked.filter((c) => c.speakers.some((s) => filters.people.includes(s))), ...ranked.filter((c) => !c.speakers.some((s) => filters.people.includes(s)))]

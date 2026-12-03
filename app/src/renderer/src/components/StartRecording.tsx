@@ -1,8 +1,9 @@
 import { openAudioUpload } from './AudioUpload'
+import { openScreenRecording } from './ScreenRecording'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Menu } from '@base-ui/react/menu'
-import { ChevronDown, Upload, Mic } from './Icons'
+import { ChevronDown, Upload, Mic, Monitor } from './Icons'
 import { toasts } from './TrashToast'
 import { t } from '../../../shared/i18n'
 import { resumesNote } from '../../../shared/agendaNote'
@@ -105,6 +106,8 @@ export function StartRecording({ folderId, onUploaded, onGone, emptyActions, tes
           })}
           {choices.length > 0 && <Menu.Separator className="recording-menu-separator" />}
           <Menu.Item data-testid="recording-unattached" disabled={starting} onClick={() => void start(null)}><Mic className="flex-none" size={14} aria-hidden="true" />{t('New recording')}</Menu.Item>
+          {window.yogurt.platform !== 'linux' && <Menu.Item data-testid="recording-screen" disabled={starting}
+            onClick={() => { setOpen(false); openScreenRecording(folderId) }}><Monitor size={14} aria-hidden="true" />{t('Record screen or window')}</Menu.Item>}
           <Menu.Item data-testid="recording-upload" disabled={starting} onClick={() => { setOpen(false); void openAudioUpload(onUploaded) }}><Upload size={14} aria-hidden="true" />{t('Upload a file')}</Menu.Item>
         </Menu.Popup>
       </Menu.Positioner>

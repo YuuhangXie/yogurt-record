@@ -27,8 +27,9 @@ describe('network access', () => {
     // and the person's own calendar link (Windows and Linux), straight from this computer to their calendar provider
     // Granola import reads notes only on request, through the public API or the signed-in MCP connection.
     // proxyFetch carries the downloader's requests through the system proxy when one is set; it adds no destination.
-    // Model providers contact the person's chosen endpoint after explicit enablement or a connection test.
-    const allowed = new Set(['main/downloader.ts', 'main/proxyFetch.ts', 'main/asr/server.ts', 'main/asr/transcribe.ts', 'main/calendarLink/get.ts', 'main/granola.ts', 'main/granolaMcp.ts', 'main/granolaOAuth.ts', 'main/modelProviders/http.ts', 'main/modelProviders/transcription.ts', 'main/modelProviders/summary.ts'])
+    // Model providers contact the chosen endpoint after explicit enablement or a connection test.
+    // The optional Qwen file route also uses its documented regional policy service and signed storage URLs.
+    const allowed = new Set(['main/downloader.ts', 'main/proxyFetch.ts', 'main/asr/server.ts', 'main/asr/transcribe.ts', 'main/calendarLink/get.ts', 'main/granola.ts', 'main/granolaMcp.ts', 'main/granolaOAuth.ts', 'main/modelProviders/http.ts', 'main/modelProviders/transcription.ts', 'main/modelProviders/summary.ts', 'main/modelProviders/fileTranscription.ts', 'main/modelProviders/realtime.ts'])
     const calls = files(src).filter((f) => /\.(ts|tsx)$/.test(f))
       .filter((f) => /(?<![.\w]|async )fetch\(|(\?\?|=) fetch\b|net\.request|from 'node:https?'|require\('https?'\)|new WebSocket|XMLHttpRequest|raw\.githubusercontent/.test(readFileSync(f, 'utf8')))
       .map((f) => f.slice(src.length + 1).replaceAll('\\', '/'))

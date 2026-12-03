@@ -17,7 +17,7 @@ public struct ShareExport: Sendable {
         }
     }
 
-    public static let website = "https://yogurt.so"
+    public static let website = "https://github.com/YuuhangXie/yogurt-record"
     /// a pause this long starts a new turn, so the time shows again (desktop's NEW_TURN_AFTER_MS)
     static let newTurnAfterMs = 30_000
     /// one voice talking on (an iPhone recording is all one voice) gets a new paragraph and time every minute, so a

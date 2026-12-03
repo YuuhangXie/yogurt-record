@@ -2,29 +2,33 @@ import { MODEL_DEFAULTS, type ModelTask, type ProviderInput, type ProviderPrefer
 import { loadSettings, updateSettings } from '../settings'
 
 export type StoredProvider = Omit<ProviderPreference, 'hasKey'> & { sealedKey?: string }
-export type ExternalModel = { endpoint: string; model: string; apiKey?: string }
+export type ExternalModel = { endpoint: string; model: string; apiKey?: string; liveModel?: string; fileModel?: string }
 
 export class ProviderError extends Error {
-  constructor(readonly reason: Extract<ProviderResult, { ok: false }>['error']) { super(`External model: ${reason}`) }
+  constructor(readonly reason: Extract<ProviderResult, { ok: false }>['error'], readonly status?: number) {
+    super(`External model: ${reason}${status == null ? '' : ` (HTTP ${status})`}`)
+  }
 }
 
 /** Configuration comes from an explicit Settings action; reject embedded credentials and redirects. */
 function normalize(input: ProviderInput, task: ModelTask) {
   const endpoint = typeof input.endpoint === 'string' ? input.endpoint.trim() : ''
   const model = typeof input.model === 'string' ? input.model.trim() : ''
-  if (endpoint.length > 500 || !/^[\w.:/\-]{1,150}$/.test(model)) throw new ProviderError('invalid')
+  const liveModel = task === 'transcription' ? input.liveModel?.trim() || undefined : undefined
+  const fileModel = task === 'transcription' ? input.fileModel?.trim() || undefined : undefined
+  if (endpoint.length > 500 || [model, liveModel, fileModel].some(name => name !== undefined && !/^[\w.:/\-]{1,150}$/.test(name))) throw new ProviderError('invalid')
   let url: URL
   try { url = new URL(endpoint) } catch { throw new ProviderError('invalid') }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
   if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(task === 'summary' && local && url.protocol === 'http:'))) throw new ProviderError('invalid')
-  return { endpoint: url.href.replace(/\/+$/, ''), model }
+  return { endpoint: url.href.replace(/\/+$/, ''), model, ...(liveModel && { liveModel }), ...(fileModel && { fileModel }) }
 }
 
 export function modelPreferences(file: string, secrets: { seal(key: string): string; open(sealed: string): string }) {
   const stored = (task: ModelTask) => loadSettings(file).modelProviders?.[task]
   const get = (task: ModelTask): ProviderPreference => {
     const saved = stored(task)
-    return { ...MODEL_DEFAULTS[task], mode: 'local', ...(saved ? { endpoint: saved.endpoint, model: saved.model, mode: saved.mode } : {}), hasKey: !!saved?.sealedKey }
+    return { ...MODEL_DEFAULTS[task], mode: 'local', ...(saved ? { endpoint: saved.endpoint, model: saved.model, mode: saved.mode, ...(saved.liveModel && { liveModel: saved.liveModel }), ...(saved.fileModel && { fileModel: saved.fileModel }) } : {}), hasKey: !!saved?.sealedKey }
   }
   const model = (task: ModelTask, input?: ProviderInput): ExternalModel => {
     const previous = stored(task)
@@ -45,9 +49,10 @@ export function modelPreferences(file: string, secrets: { seal(key: string): str
       let next: StoredProvider
       if (input.mode === 'local') next = { ...MODEL_DEFAULTS[task], ...old, mode: 'local' }
       else {
-        const { endpoint, model: name, apiKey } = model(task, input)
+        const { apiKey, ...configuration } = model(task, input)
+        const { endpoint } = configuration
         const sealedKey = input.apiKey?.trim() && apiKey ? secrets.seal(apiKey) : old?.endpoint === endpoint ? old?.sealedKey : undefined
-        next = { endpoint, model: name, mode: 'external', sealedKey }
+        next = { ...configuration, mode: 'external', sealedKey }
       }
       updateSettings(file, { modelProviders: { ...loadSettings(file).modelProviders, [task]: next } })
     },

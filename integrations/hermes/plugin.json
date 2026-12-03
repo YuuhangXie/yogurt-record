@@ -5,10 +5,10 @@
   "description": "Search and read the meeting notes and transcripts in Yogurt, the free meeting notes app that runs on your own computer.",
   "author": {
     "name": "Frigade",
-    "url": "https://yogurt.so"
+    "url": "https://github.com/YuuhangXie/yogurt-record"
   },
-  "homepage": "https://yogurt.so",
-  "repository": "https://github.com/FrigadeHQ/yogurt",
+  "homepage": "https://github.com/YuuhangXie/yogurt-record",
+  "repository": "https://github.com/YuuhangXie/yogurt-record",
   "license": "MIT",
   "keywords": ["yogurt", "meeting-notes", "transcripts", "local", "mcp"],
   "extensions": {

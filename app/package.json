@@ -1,6 +1,6 @@
 {
   "name": "@yogurt/app",
-  "version": "0.3.106",
+  "version": "0.4.0-beta.1",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",
@@ -21,7 +21,9 @@
     "libsodium-wrappers-sumo": "0.8.4",
     "ml-matrix": "6.15.1",
     "node-llama-cpp": "3.22.1",
-    "sherpa-onnx-node": "2.0.1"
+    "sherpa-onnx-node": "2.0.1",
+    "tesseract.js": "7.0.0",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@animate-ui/react": "2.0.0",
@@ -40,6 +42,7 @@
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@types/ws": "^8.18.2",
     "@types/yauzl": "3.4.0",
     "@types/yazl": "3.3.1",
     "@vitejs/plugin-react": "6.1.2",
@@ -57,7 +60,7 @@
     "yauzl": "3.4.0",
     "yazl": "3.3.1"
   },
-  "productName": "Yogurt",
+  "productName": "Yogurt Record",
   "desktopName": "yogurt.desktop",
   "description": "Free, private, open-source AI meeting notes for Mac, Windows and Linux.",
   "author": "Frigade",

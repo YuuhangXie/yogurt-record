@@ -16,7 +16,7 @@ async function requestProvider(model: ExternalModel, path: string, payload: unkn
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {})
-    throw new ProviderError(response.status === 401 || response.status === 403 ? 'authentication' : response.status === 400 || response.status === 404 ? 'unsupported' : 'unreachable')
+    throw new ProviderError(response.status === 401 || response.status === 403 ? 'authentication' : [400, 404, 413, 422].includes(response.status) ? 'unsupported' : 'unreachable', response.status)
   }
   return response
 }

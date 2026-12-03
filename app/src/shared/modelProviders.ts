@@ -4,12 +4,18 @@ export type ProviderPreference = {
   mode: 'local' | 'external'
   endpoint: string
   model: string
+  liveModel?: string
+  fileModel?: string
   hasKey: boolean
 }
 
 export type ProviderInput = Omit<ProviderPreference, 'hasKey'> & { apiKey?: string }
 export type ProviderPreferences = Record<ModelTask, ProviderPreference>
-export type ProviderResult = { ok: true } | { ok: false; error: 'invalid' | 'keychain' | 'authentication' | 'unreachable' | 'unsupported' | 'test-sample' | 'test-no-speech' }
+export type SpeechScenario = 'live' | 'short' | 'long'
+export type ProviderResult = { ok: true } | { ok: false; scenario?: SpeechScenario; error: 'invalid' | 'keychain' | 'authentication' | 'unreachable' | 'unsupported' | 'test-sample' | 'test-no-speech' }
+
+export const QWEN_LIVE_MODEL = 'qwen-audio-3.1-asr-flash-streaming'
+export const QWEN_FILE_MODEL = 'qwen-audio-3.1-asr-flash-filetrans'
 
 export const MODEL_DEFAULTS = {
   transcription: { endpoint: '', model: 'qwen-audio-3.1-asr-flash' },

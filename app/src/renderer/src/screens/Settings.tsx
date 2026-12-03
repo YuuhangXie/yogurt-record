@@ -91,8 +91,10 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
   const [perms, setPerms] = useState<PermissionStatus>()
   const [prefs, setPrefs] = useState<Awaited<ReturnType<typeof window.yogurt.settings.get>>>()
   const [externalSpeech, setExternalSpeech] = useState(false)
-  const updateExternalSpeech = useCallback((external: boolean) => {
+  const [externalLive, setExternalLive] = useState(false)
+  const updateExternalSpeech = useCallback((external: boolean, live: boolean) => {
     setExternalSpeech(external)
+    setExternalLive(live)
     void window.yogurt.settings.get().then(setPrefs).catch(console.error)
   }, [])
   // The deep link takes focus after the loading mask lifts and scroll restoration finishes.
@@ -171,9 +173,14 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
     </>
   }
   const detectionOff = prefs?.detectMeetingsAutomatically === false
-  const transcriptionTiming = externalSpeech && (!prefs || prefs.transcriptionTiming === 'live') ? 'after-call' : prefs?.transcriptionTiming ?? 'live'
+  const transcriptionTiming = prefs?.transcriptionTiming ?? 'live'
   const summaryTiming = prefs?.summaryTiming ?? 'after-call'
-  const transcriptionDescription = transcriptionTiming === 'live' ? t('Yogurt transcribes while you record.') : transcriptionTiming === 'after-call' ? t('Yogurt transcribes after you stop recording.') : t('You can transcribe each call when you are ready.')
+  const transcriptionDescription = transcriptionTiming === 'live' ? externalSpeech
+    ? t('Live text is a preview. The transcript and speaker groups are finalized after recording.') : t('Yogurt transcribes while you record.')
+    : transcriptionTiming === 'after-call' ? externalSpeech && !externalLive
+      ? t('Add a real-time model below to enable transcription during the call.')
+      : t('Yogurt transcribes after you stop recording.')
+    : t('You can transcribe each call when you are ready.')
   const summaryDescription = summaryTiming === 'after-call' ? t('Yogurt writes a summary when the transcript is ready.') : t('You can generate each summary when you are ready.')
   const detectionOffText = t('Automatic meeting detection is off.')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -270,6 +277,17 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
             </div>
             <div className="settings-row">
               <div className="settings-row-copy">
+                <span className="settings-label" id="record-mic-label">{t('Record microphone')}</span>
+                <p className="settings-description">{t('Turn this off to record call audio only. You can turn the microphone on during a recording.')}</p>
+              </div>
+              <SettingsToggle data-testid="settings-record-microphone" aria-labelledby="record-mic-label" aria-checked={prefs?.recordMicrophone !== false} disabled={!prefs || general.busy('record-microphone')} className="settings-toggle"
+                onClick={() => {
+                  const on = prefs?.recordMicrophone === false
+                  void general.save(async () => { await window.yogurt.settings.setRecordMicrophone(on); setPrefs(p => p && { ...p, recordMicrophone: on }) }, 'record-microphone')
+                }}><span className="settings-toggle-knob" /></SettingsToggle>
+            </div>
+            <div className="settings-row">
+              <div className="settings-row-copy">
                 <label htmlFor="settings-transcription-timing" className="settings-label" data-settings-keywords={t('Battery, live transcript')}>{t('Transcribe')}</label>
                 <p id="transcription-timing-description" className="settings-description">{transcriptionDescription}</p>
               </div>
@@ -278,7 +296,7 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
                   const value = e.target.value as typeof transcriptionTiming
                   void general.save(async () => { await window.yogurt.settings.setTranscriptionTiming(value); setPrefs(p => p && { ...p, transcriptionTiming: value, liveTranscript: value === 'live' }) }, 'transcription-timing-retry')
                 }}>
-                  <option value="live" disabled={externalSpeech}>{t('During the call')}</option>
+                  <option value="live" disabled={externalSpeech && !externalLive}>{t('During the call')}</option>
                   <option value="after-call">{t('After the call')}</option>
                   <option value="manual">{t('Manually')}</option>
                 </select>

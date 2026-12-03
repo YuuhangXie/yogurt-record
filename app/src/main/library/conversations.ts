@@ -15,6 +15,8 @@ import { runAgent } from './agent'
 import { createAskTools } from './agentTools'
 import { recordAgentStep } from '../../shared/askAgent'
 import { attachContext } from '../../shared/askContext'
+import { t } from '../../shared/i18n'
+import { asksAboutAsk } from '../askAbout'
 
 /** room kept for the tokenizer guessing low */
 const MARGIN_TOKENS = 256
@@ -196,6 +198,10 @@ export function hookConversations(p: Deps) {
           return
         }
         const got = await retrieve(p, question, { now: now(), scope, context: done.at(-1)?.question, follow: followOn(done.at(-1)) })
+        if (!got.items.length && !asksAboutAsk(question)) {
+          completed = t('I couldn’t find a matching passage. Try a specific keyword or select a meeting to search.')
+          return
+        }
         if (p.model.needsLoad?.()) { turn.step = { kind: 'loading' }; later() }
         const llm = await p.model.llm(signal)
         // the names of every meeting found, spelled right

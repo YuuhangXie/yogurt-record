@@ -4,7 +4,7 @@ import { t } from './i18n'
 import type { LiveWord } from './liveWords'
 export { joinSaid, unspaced } from './said'
 /** A transcript line as the view needs it */
-type Said = { track: 'me' | 'them'; startMs: number; endMs: number; speaker: string | null; speakerColor?: number }
+type Said = { track: 'me' | 'them'; startMs: number; endMs: number; speaker: string | null; speakerColor?: number; text?: string }
 
 /** Preserve chronology: neither real speech nor live words can be crossed by an echo disclosure. */
 export function echoRuns<L extends { track: string; hidden?: boolean; echoConfident?: boolean }>(lines: L[]): Array<{ echo: boolean; lines: L[] }> {
@@ -59,13 +59,20 @@ export function lineAt(lines: Array<{ startMs: number }>, ms: number): number {
 /** a pause this long between lines of one voice starts a new bubble, like a new thought */
 export const BUBBLE_GAP_MS = 1500
 
-/** The lines of one turn, grouped into bubbles: lines said without a real pause between them share one */
+/** Keep nearby lines in a readable bubble, with breaks at saved line boundaries. */
 export function bubbles<L extends Said>(lines: L[]): L[][] {
   const out: L[][] = []
+  let length = 0
   for (const l of lines) {
     const b = out[out.length - 1], prev = b?.[b.length - 1]
-    if (prev && l.startMs - prev.endMs < BUBBLE_GAP_MS) b.push(l)
-    else out.push([l])
+    const lineLength = l.text?.length ?? 0
+    if (prev && l.startMs - prev.endMs < BUBBLE_GAP_MS && l.startMs - b[0].startMs < 16_000 && length + lineLength <= 180) {
+      b.push(l)
+      length += lineLength
+    } else {
+      out.push([l])
+      length = lineLength
+    }
   }
   return out
 }

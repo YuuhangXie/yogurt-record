@@ -55,18 +55,57 @@ it('keeps Qwen speaker groups stable across windows when IDs change', async () =
   const turn = (speaker_id: number, begin_time: number, end_time: number, text: string) => ({ speaker_id, begin_time, end_time, text })
   const reply = (sentences: ReturnType<typeof turn>[]) => Response.json({ output: { text: sentences.map(s => s.text).join(' '), sentences } })
   const send = vi.fn<typeof fetch>()
-    .mockImplementationOnce(async () => reply([turn(10, 228_000, 232_000, '我们看下 roadmap。'), turn(20, 233_000, 237_000, '我来更新。')]))
+    .mockImplementationOnce(async () => reply([turn(10, 168_000, 172_000, '我们看下 roadmap。'), turn(20, 173_000, 177_000, '我来更新。')]))
     .mockImplementationOnce(async () => reply([turn(2, 0, 4000, '我们看下 roadmap。'), turn(1, 5000, 9000, '我来更新。'), turn(2, 12_500, 13_000, '好。'), turn(1, 13_700, 14_000, '明白。')]))
   vi.stubGlobal('fetch', send)
-  const audio = (async function* () { yield new Float32Array(16_000 * 243).fill(0.02) })()
+  const audio = (async function* () { yield new Float32Array(16_000 * 183).fill(0.02) })()
   const result = await externalTranscript('meeting', { them: audio }, model)
   expect(result.map(s => [s.startMs, s.speaker, s.text])).toEqual([
-    [228_000, 'Speaker 1', '我们看下 roadmap。'],
-    [233_000, 'Speaker 2', '我来更新。'],
-    [240_500, 'Speaker 1', '好。'],
-    [241_700, 'Speaker 2', '明白。'],
+    [168_000, 'Speaker 1', '我们看下 roadmap。'],
+    [173_000, 'Speaker 2', '我来更新。'],
+    [180_500, 'Speaker 1', '好。'],
+    [181_700, 'Speaker 2', '明白。'],
   ])
   expect(send).toHaveBeenCalledTimes(2)
+})
+
+it('retries a rejected window in a seven-minute recording and keeps the shared speech and final tail', async () => {
+  const reply = (speaker_id: number, turns: [number, number, string][]) => Response.json({ output: {
+    sentences: turns.map(([begin_time, end_time, text]) => ({ begin_time, end_time, text, speaker_id })),
+  } })
+  const send = vi.fn<typeof fetch>()
+    .mockImplementationOnce(async () => new Response(null, { status: 413 }))
+    .mockImplementationOnce(async () => reply(7, [[79_000, 84_000, '第一段 review。']]))
+    .mockImplementationOnce(async () => reply(8, [[1000, 6000, '第一段 review。'], [11_500, 14_000, '继续下一段。'], [90_000, 92_000, '测试。']]))
+    .mockImplementationOnce(async () => reply(3, [[0, 2000, '测试。'], [168_000, 170_000, '检查。']]))
+    .mockImplementationOnce(async () => reply(4, [[0, 2000, '检查。'], [109_000, 111_000, '结束。']]))
+  vi.stubGlobal('fetch', send)
+  const audio = (async function* () { for (let i = 0; i < 447; i++) yield new Float32Array(16_000).fill(0.02) })()
+  const result = await externalTranscript('meeting', { them: audio }, model)
+  expect(result.map(s => [s.startMs, s.speaker, s.text])).toEqual([
+    [79_000, 'Speaker 1', '第一段 review。'], [90_000, 'Speaker 1', '继续下一段。'],
+    [168_000, 'Speaker 1', '测试。'], [336_000, 'Speaker 1', '检查。'], [445_000, 'Speaker 1', '结束。'],
+  ])
+  expect(send).toHaveBeenCalledTimes(5)
+})
+
+it('breaks long remote turns at timed phrases and preserves text missing from word timings', async () => {
+  const speaker_id = 9
+  const send = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ output: { sentences: [
+    { speaker_id, begin_time: 500, end_time: 8000, text: '核对 API。然后继续。', words: [
+      { begin_time: 500, end_time: 2000, text: '核对 API', punctuation: '。' },
+      { begin_time: 4500, end_time: 8000, text: '然后继续', punctuation: '。' },
+    ] },
+    { speaker_id, begin_time: 9000, end_time: 12_000, text: '我会检查 roadmap 并提交。', words: [
+      { begin_time: 11_000, end_time: 12_000, text: '并提交。' },
+    ] },
+  ] } }))
+  vi.stubGlobal('fetch', send)
+  const audio = (async function* () { yield new Float32Array(16_000 * 13).fill(0.02) })()
+  const result = await externalTranscript('meeting', { them: audio }, model)
+  expect(result.map(s => [s.startMs, s.speaker, s.text])).toEqual([
+    [500, 'Speaker 1', '核对 API。'], [4500, 'Speaker 1', '然后继续。'], [9000, 'Speaker 1', '我会检查 roadmap 并提交。'],
+  ])
 })
 
 it('publishes Qwen SSE sentences before the stream finishes without duplicating the final transcript', async () => {

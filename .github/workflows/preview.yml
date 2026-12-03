@@ -85,18 +85,18 @@ jobs:
             export CSC_IDENTITY_AUTO_DISCOVERY=false
             pnpm exec electron-builder --mac dmg --arm64 --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false -c.extraMetadata.yogurtPreview=true
           fi
-          codesign --verify --deep --strict dist/mac-arm64/Yogurt.app
+          codesign --verify --deep --strict "dist/mac-arm64/Yogurt Record.app"
           hdiutil verify dist/Yogurt-mac-arm64.dmg
-          node scripts/mac-uuid.cjs dist/mac-arm64/Yogurt.app
-          node scripts/asar-check.mjs dist/mac-arm64/Yogurt.app/Contents/Resources/app.asar
-          pnpm exec electron scripts/engine-smoke.cjs dist/mac-arm64/Yogurt.app/Contents/Resources/app.asar
+          node scripts/mac-uuid.cjs "dist/mac-arm64/Yogurt Record.app"
+          node scripts/asar-check.mjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar"
+          pnpm exec electron scripts/engine-smoke.cjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar"
       - name: Cache the diarization model
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/yogurt-nemotron
           key: nemotron-${{ runner.os }}-${{ hashFiles('app/src/main/voices/nemotron-model.json') }}
       - name: The packaged diarization engine runs
-        run: node app/scripts/nemotron-smoke.mjs app/dist/mac-arm64/Yogurt.app/Contents/Resources "$RUNNER_TEMP/yogurt-nemotron"
+        run: node app/scripts/nemotron-smoke.mjs app/"dist/mac-arm64/Yogurt Record.app/Contents/Resources" "$RUNNER_TEMP/yogurt-nemotron"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: yogurt-mac-arm64

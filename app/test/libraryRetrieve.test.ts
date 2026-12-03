@@ -65,6 +65,13 @@ describe('finding what was said across meetings', () => {
     const t = await rig({ embeds: false })
     expect((await t.r('when does the site go live?')).items[0].meetingId).toBe(t.launch.id)
   })
+  it('finds Chinese terms inside a transcript line before embeddings are available', async () => {
+    const t = await rig({ embeds: false })
+    const meeting = t.add('接口联调', daysAgo(1), [], [[null, '今天测试订单列表。'], [null, '接口返回401这个错误码时前端触发登录。']])
+    t.add('产品走查', daysAgo(0), [], [[null, '登录页面背景改为白色。']])
+    const got = await t.r('接口返回什么错误码需要前端触发登录？')
+    expect(got.items[0]).toMatchObject({ meetingId: meeting.id, atMs: 60_000, text: expect.stringContaining('接口返回401') })
+  })
   it('dates and people narrow the meetings first', async () => {
     const t = await rig()
     expect((await t.r('what did we talk about yesterday?')).items.map((i) => i.meetingId)).toEqual([t.pricing.id])

@@ -1,11 +1,11 @@
 appId: so.yogurt.app
-productName: Yogurt
+productName: Yogurt Record
 copyright: Copyright © 2026 Frigade
 # Release drafts use stable asset names. The repository requires login to download.
 publish:
   provider: github
   owner: YuuhangXie
-  repo: yogurt-meetings
+  repo: yogurt-record
   private: true
   releaseType: release
 extraMetadata:
@@ -86,6 +86,7 @@ mac:
   extendInfo:
     # a Dock app, with its menu bar icon too
     LSUIElement: false
+    CFBundleDisplayName: Yogurt Record
     NSMicrophoneUsageDescription: Yogurt records your voice to transcribe your meetings using the model you choose in Settings.
     NSAudioCaptureUsageDescription: Yogurt records call audio to transcribe other participants using the model you choose in Settings.
     NSCalendarsFullAccessUsageDescription: Yogurt reads your calendar to name your notes after the meeting and to know who is in it. Nothing leaves your Mac.
@@ -102,6 +103,7 @@ mac:
   # signs with the Developer ID certificate in the keychain (or CSC_LINK on CI); notarized by scripts/release-mac.sh or CI
 # Windows and Linux: unsigned, built by .github/workflows/preview.yml (by hand, or for a release from release.yml).
 win:
+  executableName: Yogurt
   # a platform's files list replaces the one above, so it repeats it
   files:
     - out/**
@@ -160,7 +162,7 @@ linux:
   icon: build/icons
   category: Office
 dmg:
-  title: Yogurt
+  title: Yogurt Record
   # build/background.png (+ @2x), from build/dmg-background.svg
   background: build/background.png
   iconSize: 128

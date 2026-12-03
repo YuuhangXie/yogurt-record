@@ -1,0 +1,143 @@
+import { desktopCapturer, ipcMain, session, type BrowserWindow, type DesktopCapturerSource, type IpcMainInvokeEvent } from 'electron'
+import { existsSync } from 'node:fs'
+import { mkdir, open, readdir, rename, rm, writeFile, type FileHandle } from 'node:fs/promises'
+import { join } from 'node:path'
+import { isId } from './ipcArgs'
+import { SCREEN_FRAMES, SCREEN_PARTIAL, SCREEN_RECORDING, type ScreenRecordingState } from '../shared/screenRecording'
+
+type Capture = {
+  id: string; handle: FileHandle; dir: string; bytes: number; frames: number; lastFrame: number; frameInterval: number
+  writing: Promise<void>; closed: Promise<void>; close: () => void; finishing?: Promise<void>
+}
+
+export function hookScreenRecording(d: {
+  window: () => BrowserWindow | null | undefined
+  dir: (id: string) => string
+  known: (id: string) => boolean
+  recording: () => boolean
+  start: (folderId?: string) => Promise<string | null>
+  changed: () => void
+  fake?: boolean
+}) {
+  let sources = new Map<string, DesktopCapturerSource>()
+  let selected: DesktopCapturerSource | undefined
+  let granted = false, starting = false, sourceRequest = 0
+  let capture: Capture | undefined
+  const trusted = (e: IpcMainInvokeEvent) => e.sender === d.window()?.webContents && e.senderFrame === e.sender.mainFrame
+  const send = (state: ScreenRecordingState) => {
+    const contents = d.window()?.webContents
+    if (contents && !contents.isDestroyed()) contents.send('screen-recording:state', state)
+  }
+
+  session.defaultSession.setDisplayMediaRequestHandler((request, reply) => {
+    const contents = d.window()?.webContents
+    const source = selected
+    selected = undefined
+    granted = !!source && !d.recording() && !!contents && request.frame === contents.mainFrame
+      && request.videoRequested && !request.audioRequested && request.userGesture
+    reply(granted && source ? { video: source } : {})
+  })
+
+  ipcMain.handle('screen-recording:sources', async (e, kind: unknown) => {
+    if (!trusted(e) || d.recording() || (kind !== 'screen' && kind !== 'window')) return []
+    const request = ++sourceRequest
+    sources.clear()
+    selected = undefined
+    granted = false
+    const list = d.fake
+      ? [{ id: kind + ':1:0', name: kind === 'screen' ? 'Display 1' : 'Shared window' } as DesktopCapturerSource]
+      : await desktopCapturer.getSources({ types: [kind], thumbnailSize: { width: 320, height: 180 } })
+    if (request !== sourceRequest) return []
+    sources = new Map(list.map(source => [source.id, source]))
+    return list.map(source => ({ id: source.id, name: source.name, thumbnail: source.thumbnail?.toDataURL() ?? '' }))
+  })
+  ipcMain.handle('screen-recording:select', (e, id: unknown) => {
+    if (!trusted(e) || d.recording() || typeof id !== 'string') return false
+    selected = sources.get(id)
+    granted = !!selected && d.fake === true
+    return !!selected
+  })
+  ipcMain.handle('screen-recording:begin', async (e, folder: unknown) => {
+    if (!trusted(e) || !granted || starting || capture || d.recording()) return null
+    granted = false
+    selected = undefined
+    sources.clear()
+    starting = true
+    try {
+      const id = await d.start(isId(folder) ? folder : undefined)
+      if (!id) return null
+      const dir = d.dir(id)
+      await mkdir(dir, { recursive: true })
+      const handle = await open(join(dir, SCREEN_PARTIAL), 'wx')
+      let close!: () => void
+      const closed = new Promise<void>(done => { close = done })
+      capture = { id, handle, dir, bytes: 0, frames: 0, lastFrame: -Infinity, frameInterval: 0, writing: Promise.resolve(), closed, close }
+      d.changed()
+      return id
+    } finally { starting = false }
+  })
+  ipcMain.handle('screen-recording:append', async (e, id: unknown, bytes: unknown) => {
+    const c = capture
+    if (!trusted(e) || !c || c.id !== id || c.finishing || !(bytes instanceof ArrayBuffer) || bytes.byteLength > 16 * 1024 ** 2) throw new Error('Invalid video chunk')
+    const data = Buffer.from(bytes)
+    c.writing = c.writing.then(async () => { await c.handle.writeFile(data); c.bytes += data.byteLength })
+    await c.writing
+  })
+  ipcMain.handle('screen-recording:frame', async (e, id: unknown, at: unknown, bytes: unknown) => {
+    const c = capture
+    if (!trusted(e) || !c || c.id !== id || c.finishing || typeof at !== 'number' || !Number.isSafeInteger(at)
+      || at < 0 || !(bytes instanceof ArrayBuffer) || bytes.byteLength > 1024 ** 2 || at - c.lastFrame < c.frameInterval) return
+    c.lastFrame = at
+    const dir = join(c.dir, SCREEN_FRAMES)
+    await mkdir(dir, { recursive: true })
+    if (c.frames >= 60) {
+      // Thin older samples so long meetings keep images from beginning to end.
+      const names = (await readdir(dir)).filter(name => /^\d+\.jpg$/.test(name)).sort((a, b) => parseInt(a) - parseInt(b))
+      const discarded = names.filter((_name, i) => i % 2 === 1)
+      await Promise.all(discarded.map(name => rm(join(dir, name), { force: true })))
+      c.frames = names.length - discarded.length
+      c.frameInterval = c.frameInterval ? c.frameInterval * 2 : 50_000
+    }
+    await writeFile(join(dir, at + '.jpg'), Buffer.from(bytes))
+    c.frames++
+  })
+  const finish = (c: Capture) => c.finishing ??= (async () => {
+    try {
+      await c.writing
+      await c.handle.close()
+      if (c.bytes) await rename(join(c.dir, SCREEN_PARTIAL), join(c.dir, SCREEN_RECORDING))
+      else await rm(join(c.dir, SCREEN_PARTIAL), { force: true })
+    } finally {
+      await c.handle.close().catch(() => {})
+      capture = undefined
+      c.close()
+      d.changed()
+    }
+  })()
+  ipcMain.handle('screen-recording:finish', async (e, id: unknown) => {
+    const c = capture
+    if (trusted(e) && c && c.id === id) await finish(c)
+  })
+  ipcMain.handle('screen-recording:status', (e, id: unknown) => {
+    if (!trusted(e) || !isId(id) || !d.known(id)) return null
+    if (capture?.id === id && !capture.finishing) return 'recording'
+    return existsSync(join(d.dir(id), SCREEN_RECORDING)) ? 'saved' : null
+  })
+
+  return {
+    pause(id: string, paused: boolean) {
+      if (capture?.id === id) send({ id, state: paused ? 'pause' : 'resume' })
+    },
+    stop(id: string) {
+      const c = capture
+      if (c?.id !== id) return
+      send({ id, state: 'stop' })
+      // A closed renderer cannot finalize; keep the flushed WebM data.
+      const timer = setTimeout(() => void finish(c).catch(error => console.warn('screen recording finalization failed', error)), 5000)
+      void c.closed.then(() => clearTimeout(timer))
+    },
+    ready(id: string) {
+      return capture?.id === id ? capture.closed : Promise.resolve()
+    },
+  }
+}

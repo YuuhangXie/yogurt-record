@@ -106,7 +106,7 @@ export function installAppMenu(mainWindow: () => BrowserWindow | undefined, reop
     const window = mainWindow()
     if (open !== null && window && !window.isDestroyed()) window.webContents.send('sidebar:toggle')
   }
-  const set = () => Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(app.name, { open, toggle }, reopen && !mainWindow()?.isVisible() ? reopen : undefined, os)))
+  const set = () => Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate('Yogurt Record', { open, toggle }, reopen && !mainWindow()?.isVisible() ? reopen : undefined, os)))
   ipcMain.on('sidebar:state', (event, value: unknown) => {
     if (event.sender !== mainWindow()?.webContents || (value !== null && typeof value !== 'boolean') || value === open) return
     open = value

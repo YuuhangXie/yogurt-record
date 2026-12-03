@@ -104,9 +104,11 @@ test('a follow-up stays in the chat; New chat starts another; chats can be renam
     await expect(page.getByTestId('chat-starters')).toHaveCSS('flex-direction', 'row')
     await expect(page.getByTestId('chat-starters')).toHaveCSS('justify-content', 'center')
     await expect(page.getByTestId('chat-starter').first()).toHaveCSS('height', '28px')
-    const suggestionBox = await page.getByTestId('chat-starters').boundingBox()
-    const composerBox = await page.getByTestId('chat-page-box').boundingBox()
-    expect(suggestionBox!.y - composerBox!.y - composerBox!.height).toBe(12)
+    await expect.poll(async () => {
+      const suggestionBox = await page.getByTestId('chat-starters').boundingBox()
+      const composerBox = await page.getByTestId('chat-page-box').boundingBox()
+      return suggestionBox && composerBox ? suggestionBox.y - composerBox.y - composerBox.height : null
+    }).toBe(12)
     await page.getByTestId('chat-page-input').fill('What are my next steps?')
     await page.getByTestId('chat-page-input').press('Enter')
     await expect(page.getByTestId('chat-page-turn')).toHaveAttribute('data-status', 'done', { timeout: 15_000 })
@@ -203,13 +205,13 @@ test('a stop keeps what was written; ⌘J from anywhere comes to Chat', async ()
   } finally { await app.close() }
 })
 
-test('with no meetings, it says so instead of making something up', async () => {
+test('with no matching transcript, it explains how to refine the search', async () => {
   const { app, page } = await launch({ YOGURT_FAKE_LLM_MS: '5' })
   try {
     await page.getByTestId('nav-chat').click()
     await page.getByTestId('chat-page-input').fill('What did Tarun say?')
     await page.getByTestId('chat-page-input').press('Enter')
-    await expect(page.getByTestId('chat-page-answer')).toHaveText("I couldn't find that in your notes.", { timeout: 10_000 })
+    await expect(page.getByTestId('chat-page-answer')).toHaveText('I couldn’t find a matching passage. Try a specific keyword or select a meeting to search.', { timeout: 10_000 })
     await expect(page.getByTestId('source-citation')).toHaveCount(0)
   } finally { await app.close() }
 })

@@ -1,54 +1,64 @@
-<p align="center"><a href="https://yogurt.so?utm_source=github&utm_medium=readme&utm_campaign=yogurt"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-banner-app-dark.webp"><img src="docs/assets/readme-banner-app-light.webp" width="880" alt="Yogurt. AI meeting notes without a bot. The app showing a launch planning meeting with Ask open."></picture></a></p>
+<p align="center"><a href="https://github.com/YuuhangXie/yogurt-record"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-banner-app-dark.webp"><img src="docs/assets/readme-banner-app-light.webp" width="880" alt="Yogurt Record. AI meeting notes without a bot. The app showing a launch planning meeting with Ask open."></picture></a></p>
 
-<div align="center"><strong>Yogurt</strong></div>
+<div align="center"><strong>Yogurt Record</strong></div>
 <div align="center">Private AI meeting notes, with no bot in your call.<br />A free, open-source alternative to Granola, Otter and Fireflies.</div>
 <br />
 <div align="center">
-<a href="https://yogurt.so?utm_source=github&utm_medium=readme&utm_campaign=yogurt">Website</a>
+<a href="https://github.com/YuuhangXie/yogurt-record/releases">Downloads</a>
 <span> · </span>
-<a href="https://github.com/FrigadeHQ/yogurt">GitHub</a>
+<a href="https://github.com/YuuhangXie/yogurt-record">GitHub</a>
 </div>
 
 ## Introduction
 
-Yogurt records your microphone and call audio, then transcribes and summarizes on your Mac, Windows or Linux computer. It names speakers from Zoom, Teams and Meet and answers questions across meetings with sources.
+Yogurt Record records your microphone and call audio, with optional screen or window video, then transcribes and summarizes on your Mac, Windows or Linux computer. It names speakers from Zoom, Teams and Meet and answers questions across meetings with sources.
 
 ## Why
 
-Our conversations should be our own business. Good notes shouldn't need third-party servers or an account. Yogurt records, transcribes and summarizes on your computer by default.
+Our conversations should be our own business. Good notes shouldn't need third-party servers or an account. Yogurt Record records, transcribes and summarizes on your computer by default.
 
 ## Download
 
-Signed installers for this edition are published to [GitHub Releases](https://github.com/YuuhangXie/yogurt-meetings/releases). Apple Silicon macOS and Windows x64 previews are available in [GitHub Actions](https://github.com/YuuhangXie/yogurt-meetings/actions/workflows/preview.yml).
+Download Apple Silicon macOS and Windows x64 installers from [GitHub Releases](https://github.com/YuuhangXie/yogurt-record/releases). Feature previews appear under **Pre-release**. On-demand builds remain available in [GitHub Actions](https://github.com/YuuhangXie/yogurt-record/actions/workflows/preview.yml).
 
 ## What it does
 
-- **Live transcripts.** Yogurt records calls and turns speech into text as you talk.
-- **Meeting summaries.** Yogurt writes up the conversation and any notes you add.
+- **Live transcripts.** The default local model turns speech into text as you talk. With a configured Qwen streaming model, the app can show a cloud preview and finalize the transcript and speaker groups after recording.
+- **Microphone control.** In **Settings → Recording → Record microphone**, choose whether new recordings include your microphone. The in-call microphone control also lets you change it during a recording.
+- **Screen and window recording.** On Mac and Windows, open the menu beside **Record**, choose **Record screen or window**, and select the display or app window to capture.
+- **Meeting summaries.** Yogurt Record writes up the conversation and any notes you add.
 - **Private by default.** Your audio, transcripts and AI processing stay on your computer.
-- **Free and open source.** You can use Yogurt without an account.
-- **Who said what.** Yogurt names speakers from Zoom, Teams and Meet on Mac, Windows and Linux.
+- **Free and open source.** You can use Yogurt Record without an account.
+- **Who said what.** Yogurt Record names speakers from Zoom, Teams and Meet on Mac, Windows and Linux.
 - **Languages.** Pick any of 99 languages for meetings held in one, or Auto, which follows each side of the call in its own language and keeps up when someone switches languages mid-meeting.
-- **Recording reminders.** Yogurt offers to record when a supported call starts.
-- **Answers with sources.** Yogurt answers questions across meetings and links to the source.
+- **Recording reminders.** Yogurt Record offers to record when a supported call starts.
+- **Answers with sources.** Yogurt Record answers questions across meetings and links to the source.
 - **Folders and search.** You can find meetings by folder, title, notes or transcript.
 - **Copy and export.** You can copy notes or transcripts, or save both as Markdown.
 - **Local MCP server.** When you turn this on, apps on your computer can read your notes, transcripts, saved audio and each meeting's calendar details (attendees' names and emails).
-- **Automatic stop.** By default, Yogurt stops recording when it detects that your call has ended. A recording you start yourself with New note asks first instead, since it may not be a call.
+- **Automatic stop.** By default, Yogurt Record stops recording when it detects that your call has ended. A recording you start yourself with New note asks first instead, since it may not be a call.
 
-## Watch the demo
+## Getting started
 
-https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
+See the [user guide](docs/README.md) to set up recording, transcription and meeting notes.
 
 ## How it works
 
-1. **Record.** Start recording your microphone and call audio; you can add your own notes.
-2. **Transcribe.** Yogurt uses whisper.cpp and, on supported Macs, Apple SpeechAnalyzer.
-3. **Summarize and ask.** A local open-weight model runs through llama.cpp.
+1. **Record.** Start with audio, or select a screen or app window to record video alongside the same meeting audio.
+2. **Transcribe.** Yogurt Record uses whisper.cpp and, on supported Macs, Apple SpeechAnalyzer.
+3. **Summarize and ask.** A local model runs through llama.cpp. For a screen recording, local summaries can also use text recognized from sampled video frames. The first screen analysis downloads Chinese and English OCR model data.
+
+### Optional Qwen transcription
+
+Set an external Qwen endpoint and API key in **Settings → Recording → Model providers**. The app uses three separately configurable models:
+
+- **Real-time transcription**. Enter `qwen-audio-3.1-asr-flash-streaming` and select **During the call** to see a preview while recording. Final speaker groups are produced from the saved audio.
+- **Short-file transcription**. `qwen-audio-3.1-asr-flash` processes saved audio in shorter overlapping requests and can show draft text as results arrive.
+- **Long-file transcription**. When configured, `qwen-audio-3.1-asr-flash-filetrans` is preferred for recordings at least five minutes long or recordings with an expected speaker count. When the entire meeting is on one audio track, the configured speaker count is passed to Qwen. For speaker separation, recordings over two hours use the short-file route. The asynchronous route uses Alibaba Cloud temporary storage in addition to the inference endpoint. The **Test connection** button uses a bundled public audio sample.
 
 In **Settings → Recording & Notes → Model providers**, you can choose a local model or an external API separately for transcription and summaries. External transcription uses a Qwen speech endpoint and shows results as they arrive. External summaries send the transcript and notes to your OpenAI-compatible endpoint. Your selection is saved across restarts.
 
-When uploading a recording, you can enter the expected speaker count. **Speaker groups** in the transcript shows the detected groups and lets you rename each one. **Edit transcript** lets you correct a line, reassign it to another group or merge two groups.
+When uploading a recording, you can enter the expected speaker count. Open **Speaker groups** in the transcript toolbar to compare expected and detected groups. Click a speaker label to rename the group or merge it into another speaker. Use the pencil beside a line to correct its text or change that line’s speaker.
 
 <details><summary>Where your meetings, recordings, settings and models are stored</summary>
 
@@ -64,15 +74,15 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 <br>
 
-> A Mac with Apple silicon and macOS 14.4 or newer, a 64-bit PC with Windows 10 (version 2004) or newer, or a 64-bit Linux computer with Ubuntu 22.04 or newer. Each needs at least 8 GB of memory. On a computer too slow to transcribe live, Yogurt transcribes each meeting right after it ends. On Windows and Linux, you connect your calendar with a private calendar link.
+> A Mac with Apple silicon and macOS 14.4 or newer, a 64-bit PC with Windows 10 (version 2004) or newer, or a 64-bit Linux computer with Ubuntu 22.04 or newer. Each needs at least 8 GB of memory. On a computer too slow to transcribe live, Yogurt Record transcribes each meeting right after it ends. On Windows and Linux, you connect your calendar with a private calendar link.
 
 </details>
 
-<details><summary><strong>Does Yogurt join my meetings?</strong></summary>
+<details><summary><strong>Does Yogurt Record join my meetings?</strong></summary>
 
 <br>
 
-> No. Yogurt records your microphone and the sound playing on your computer. No bot joins the call, so let the other people on the call know you’re recording.
+> No. Yogurt Record records your microphone and the sound playing on your computer. No bot joins the call, so let the other people on the call know you’re recording.
 
 </details>
 
@@ -80,19 +90,19 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 <br>
 
-> Audio is saved by default, and you can turn this off for future meetings in Settings.
+> Recordings are saved by default. Screen video can be played from the meeting note. Saving recordings for future meetings can be turned off in Settings.
 
 </details>
 
-<details><summary><strong>Is Yogurt free?</strong></summary>
+<details><summary><strong>Is Yogurt Record free?</strong></summary>
 
 <br>
 
-> Yes. Yogurt is free and open source under the MIT license. No account is needed.
+> Yes. Yogurt Record is free and open source under the MIT license. No account is needed.
 
 </details>
 
-<details><summary><strong>Does Yogurt work offline?</strong></summary>
+<details><summary><strong>Does Yogurt Record work offline?</strong></summary>
 
 <br>
 
@@ -100,19 +110,19 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 </details>
 
-<details><summary><strong>Does Yogurt train AI on my meetings? Can anyone at Yogurt read them?</strong></summary>
+<details><summary><strong>Does Yogurt Record train AI on my meetings? Can anyone at Yogurt Record read them?</strong></summary>
 
 <br>
 
-> No. Your recordings, transcripts and notes stay on your computer, and Yogurt has no server that receives them, so nobody at Yogurt can read them. The AI models run on your computer and don't learn from your meetings. Yogurt only goes online to download its models, check for updates and, if you add one, read your calendar link.
+> No. Your recordings, transcripts and notes stay on your computer by default. If you enable an external model, the corresponding audio or summary input goes to the provider you configured. Screen video and its OCR context are used locally. The AI models run on your computer and don't learn from your meetings. Yogurt Record only goes online to download its models, check for updates and, if you add one, read your calendar link.
 
 </details>
 
-<details><summary><strong>Is Yogurt safe for confidential meetings?</strong></summary>
+<details><summary><strong>Is Yogurt Record safe for confidential meetings?</strong></summary>
 
 <br>
 
-> Yogurt keeps everything on your computer: audio, transcripts and notes are never uploaded, and transcription and summaries run offline. That makes it a good fit for client calls, therapy sessions, legal work and board meetings where audio can't go to a cloud service. You can also turn off saving audio in **Settings**, and Yogurt is open source, so anyone can check what it does. Follow your own rules on getting consent to record.
+> Choose local models to keep recordings, transcripts and summaries on your computer. That makes it a good fit for client calls, therapy sessions, legal work and board meetings where audio can't go to a cloud service. You can also turn off saving audio in **Settings**, and Yogurt Record is open source, so anyone can check what it does. Follow your own rules on getting consent to record.
 
 </details>
 
@@ -120,7 +130,7 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 <br>
 
-> At least 8 GB. Yogurt checks your computer during setup and picks the best transcription and notes models it can run well. With 16 GB or more, Yogurt can usually run a larger notes model that writes better notes.
+> At least 8 GB. Yogurt Record checks your computer during setup and picks the best transcription and notes models it can run well. With 16 GB or more, Yogurt Record can usually run a larger notes model that writes better notes.
 
 </details>
 
@@ -128,7 +138,7 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 <br>
 
-> Yes. Use **Upload a file** to add an MP3, M4A or WAV recording. Yogurt transcribes it on your computer and writes notes, the same as for a live meeting.
+> Yes. Use **Upload a file** to add an MP3, M4A or WAV recording. Yogurt Record transcribes it on your computer and writes notes, the same as for a live meeting.
 
 </details>
 
@@ -144,7 +154,7 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 <br>
 
-> Yogurt uses NVIDIA's Parakeet for English and 24 other European languages, and Whisper for every other language, so accuracy is close to cloud transcription. Computers too slow for Parakeet get a smaller Whisper model, which makes more mistakes, especially outside English. You can add names and words to a custom vocabulary so they're spelled right.
+> Yogurt Record uses NVIDIA's Parakeet for English and 24 other European languages, and Whisper for every other language, so accuracy is close to cloud transcription. Computers too slow for Parakeet get a smaller Whisper model, which makes more mistakes, especially outside English. You can add names and words to a custom vocabulary so they're spelled right.
 
 </details>
 
@@ -152,7 +162,7 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 <br>
 
-> It depends on your computer. Yogurt sets up transcription first, then downloads the notes models selected for your computer. Recording works once setup finishes, and notes and questions work offline once the notes model is in.
+> It depends on your computer. Yogurt Record sets up transcription first, then downloads the notes models selected for your computer. Recording works once setup finishes, and notes and questions work offline once the notes model is in.
 
 </details>
 
@@ -160,7 +170,7 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 <br>
 
-> In **Settings → AI apps**, turn on access, copy the helper command, and add it as a local MCP server in your assistant app. Access is off by default. The app can read your meetings (including their calendar details: the event, and attendees' names and emails), notes and transcripts, but cannot change them. It may send what it reads to its own online model. Turn access off in Yogurt to stop further reads.
+> In **Settings → AI apps**, turn on access, copy the helper command, and add it as a local MCP server in your assistant app. Access is off by default. The app can read your meetings (including their calendar details: the event, and attendees' names and emails), notes and transcripts, but cannot change them. It may send what it reads to its own online model. Turn access off in Yogurt Record to stop further reads.
 
 </details>
 
@@ -172,7 +182,7 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 </details>
 
-<details><summary><strong>Which AI models does Yogurt use?</strong></summary>
+<details><summary><strong>Which AI models does Yogurt Record use?</strong></summary>
 
 <br>
 
@@ -180,25 +190,25 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 </details>
 
-<details><summary><strong>Which languages does Yogurt support?</strong></summary>
+<details><summary><strong>Which languages does Yogurt Record support?</strong></summary>
 
 <br>
 
 > **Spoken language** starts on **Auto** for new installations. You can choose a specific language in **Settings → Language**, or use the language menu on a note before or during recording.
 >
-> On Auto, you and the other side of the call can each speak your own language, and Yogurt follows along when someone switches languages mid-meeting. Summaries follow the meeting’s main language, or the one you pick in **Settings → Summary language**. Answers in Ask follow your question’s language. Settings also offers 32 app languages.
+> On Auto, you and the other side of the call can each speak your own language, and Yogurt Record follows along when someone switches languages mid-meeting. Summaries follow the meeting’s main language, or the one you pick in **Settings → Summary language**. Answers in Ask follow your question’s language. Settings also offers 32 app languages.
 
 </details>
 
-<details><summary><strong>Which call apps does Yogurt work with?</strong></summary>
+<details><summary><strong>Which call apps does Yogurt Record work with?</strong></summary>
 
 <br>
 
-> You can record calls in any app because Yogurt captures your microphone and system audio. Call detection covers Zoom, Teams and Meet. On Mac, Yogurt can also read their speaker names with Accessibility permission, when the call app shows who is speaking.
+> You can record calls in any app because Yogurt Record captures your microphone and system audio. Call detection covers Zoom, Teams and Meet. On Mac, Yogurt Record can also read their speaker names with Accessibility permission, when the call app shows who is speaking.
 
 </details>
 
-<details><summary><strong>How does Yogurt know a call has started?</strong></summary>
+<details><summary><strong>How does Yogurt Record know a call has started?</strong></summary>
 
 <br>
 
@@ -210,15 +220,14 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 <br>
 
-> On Mac, allow Calendar access in Settings. Yogurt reads the calendars already on your computer and lets you choose which ones to show. You do not sign into a calendar account in Yogurt.
+> On Mac, allow Calendar access in Settings. Yogurt Record reads the calendars already on your computer and lets you choose which ones to show. You do not sign into a calendar account in Yogurt Record.
 
 </details>
 
 ## Support
 
 - [Help](docs/README.md)
-- [Discord](https://yogurt.so/discord)
-- [Report a bug](https://github.com/FrigadeHQ/yogurt/issues)
+- [Report a bug](https://github.com/YuuhangXie/yogurt-record/issues)
 
 ## Development
 
@@ -227,4 +236,4 @@ When uploading a recording, you can enter the expected speaker count. **Speaker 
 
 ---
 
-Made by [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), [MIT license](LICENSE).
+Based on Yogurt by Frigade. [MIT license](LICENSE).

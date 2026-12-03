@@ -1,2 +1,2 @@
-export const projectWebsite = 'https://yogurt.so'
-export const projectRepository = 'https://github.com/FrigadeHQ/yogurt'
+export const projectRepository = 'https://github.com/YuuhangXie/yogurt-record'
+export const projectWebsite = projectRepository

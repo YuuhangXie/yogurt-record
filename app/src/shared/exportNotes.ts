@@ -91,7 +91,7 @@ function docHtml(doc: PMNode): string {
 }
 
 const recordedWith = (app: string) => t('Recorded with {app}', { app })
-const siteName = new URL(projectWebsite).hostname
+const siteName = projectWebsite.replace(/^https:\/\//, '')
 
 /** What goes on the clipboard for these notes: both formats, so the place pasted into takes the one it likes */
 export function toClipboard(md: string, includeCredit = false): { text: string; html: string } {

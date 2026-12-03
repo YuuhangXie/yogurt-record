@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 const read = (file) =>
   JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"));
 
-export const DOWNLOAD = "https://yogurt.so";
+export const DOWNLOAD = "https://github.com/YuuhangXie/yogurt-record";
 export const NOT_INSTALLED = `Yogurt isn't installed on this computer, or hasn't been opened yet, so there are no meetings to read. Yogurt is a free app that records meetings and writes the notes on the person's own computer. They can download it at ${DOWNLOAD}, open it, and turn on Settings, AI apps. Then restart this app.`;
 
 // What Yogurt itself says and lists (tools.json is written from the app's own definitions), for a computer

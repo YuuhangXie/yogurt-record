@@ -180,7 +180,9 @@ impl Recorder {
                 self.mic_uid = None;
             }
         }
-        self.start_mic(false);
+        if !self.mic_muted {
+            self.start_mic(false);
+        }
         self.report_mic();
         self.start_system();
     }
@@ -248,6 +250,9 @@ impl Recorder {
 
     /// A new stream on the chosen mic (or the default). The time in between is silence in me.ogg, so it stays on meeting time.
     fn rebuild_mic(&mut self) {
+        if self.mic_muted && self.mic.is_none() {
+            return;
+        }
         if let Some(uid) = &self.mic_uid {
             if win::mic_device(uid).is_none() {
                 log("the chosen microphone went away: using the computer's");
@@ -291,6 +296,10 @@ impl Recorder {
             return;
         }
         self.mic_uid = uid;
+        if self.mic_muted && self.mic.is_none() {
+            self.report_mic();
+            return;
+        }
         if let Some(s) = self.mic.take() {
             s.stop();
         }
@@ -325,9 +334,11 @@ impl Recorder {
                 if changing {
                     self.me.resync();
                     self.me.level();
+                    if !off && self.mic.is_none() {
+                        self.start_mic(true);
+                    }
                     self.mic_muted = off || self.mic.is_none();
                     if !self.mic_muted { self.mic_from = Some(boundary); }
-                    if !off && self.mic.is_none() { self.schedule_mic(SETTLE); }
                 }
                 out::send(&format!(r#"{{"t":"mic-muted","id":{id},"muted":{},"ms":{}}}"#, self.mic_muted, (self.start_ms + boundary).ceil()), None);
                 if changing { self.me.pad_to((boundary * 48.0).ceil() as i64); }
