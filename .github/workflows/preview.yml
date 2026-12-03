@@ -62,7 +62,7 @@ jobs:
     timeout-minutes: 60
     environment: ${{ (inputs.release || inputs.notarize_mac) && 'release-signing' || 'preview-build' }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
@@ -114,7 +114,7 @@ jobs:
           node scripts/asar-check.mjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar"
           pnpm exec electron scripts/engine-smoke.cjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar"
       - name: Cache the diarization model
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/yogurt-nemotron
           key: nemotron-${{ runner.os }}-${{ hashFiles('app/src/main/voices/nemotron-model.json') }}
@@ -146,7 +146,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
@@ -169,7 +169,7 @@ jobs:
           done
           exit 1
       - name: Rust build cache
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -178,7 +178,7 @@ jobs:
           # per image: a build from one Ubuntu restored on another broke the 0.3.8 release ("can't find crate for zbus")
           key: helpers-build-${{ matrix.os }}-${{ hashFiles('app/native/*/Cargo.lock', 'app/native/*/rust-toolchain.toml') }}
       - name: Vulkan SDK (cached)
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/vulkansdk-dl
           key: vulkansdk-${{ runner.os }}-${{ env.VULKAN_SDK_VERSION }}
@@ -310,7 +310,7 @@ jobs:
           curl -sSfL --retry 3 -o ggml-tiny.en.bin "$MODELS_URL/ggml-tiny.en.bin"
           echo "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f  ggml-tiny.en.bin" | sha256sum -c -
       - name: Parakeet model for the check (cached)
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/parakeet
           key: parakeet-tdt-0.6b-v3-q8_0-35156454
@@ -327,7 +327,7 @@ jobs:
           node app/scripts/helpers-smoke.mjs --resources "$INSTALLED"
       - name: Cache the diarization model
         if: runner.os == 'Windows'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/yogurt-nemotron
           key: nemotron-${{ runner.os }}-${{ hashFiles('app/src/main/voices/nemotron-model.json') }}
