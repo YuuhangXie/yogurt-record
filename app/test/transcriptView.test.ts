@@ -63,6 +63,12 @@ describe('bubbles', () => {
     expect(bubbles(lines).map((b) => b.map((x) => x.startMs))).toEqual([[0, 2400], [7000, 9200]])
   })
   it('has nothing for no lines', () => expect(bubbles([])).toEqual([]))
+  it('breaks a long monologue at line boundaries without changing its saved lines', () => {
+    const lines = Array.from({ length: 12 }, (_, i) => l('me', i * 2000))
+    expect(bubbles(lines)).toEqual([lines.slice(0, 8), lines.slice(8)])
+    const dense = lines.slice(0, 4).map(line => ({ ...line, text: '继续讨论'.repeat(18) }))
+    expect(bubbles(dense)).toEqual([dense.slice(0, 2), dense.slice(2)])
+  })
 })
 
 describe('withLive', () => {

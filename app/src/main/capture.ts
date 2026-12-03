@@ -284,6 +284,7 @@ export function setMicMuted(id: string, muted: boolean, source: 'note' | 'widget
   return false
 }
 export const recordingPaused = (id: string): boolean => session?.id === id && session.paused
+export const currentMicState = (id: string): MicState | undefined => session?.id === id ? session.micState : undefined
 /** Pause the current helper without ending its files, transcript session or meeting. */
 export function setRecordingPaused(id: string, paused: boolean): boolean {
   if (!session || session.id !== id || !active) return false
@@ -375,6 +376,7 @@ export function hookCapture(p: {
   beforeSpeech?: () => Promise<void> | undefined
   /** the mic the person chose (null: Auto), read at each start so a restart keeps a switch made meanwhile */
   mic?: () => string | null
+  recordMicrophone?: () => boolean
   /** for tests */
   start?: (dir: string, o?: CaptureOpts) => Capture
   join?: (dir: string) => Promise<void>
@@ -416,7 +418,8 @@ export function hookCapture(p: {
       if (!c.setMicMuted(muted, id)) unconfirmed(c, 'command-write')
       return true
     }
-    const s: NonNullable<typeof session> = session = { id: m.id, dir, parts: m.resume?.part ?? 0, paused: false, micState: 'on', requestMic, startedAt: Date.now() - (m.resume?.startMs ?? 0), join: p.join ?? joinParts, settled, settle }
+    const micMuted = p.recordMicrophone?.() === false
+    const s: NonNullable<typeof session> = session = { id: m.id, dir, parts: m.resume?.part ?? 0, paused: false, micState: micMuted ? 'off' : 'on', requestMic, startedAt: Date.now() - (m.resume?.startMs ?? 0), join: p.join ?? joinParts, settled, settle }
     finished.set(m.id, settled)
     const speech = m.transcriptionDeferred ? null : p.speech?.(m.id) ?? null
     const speechReady = speech ? p.beforeSpeech?.() : undefined
@@ -477,7 +480,8 @@ export function hookCapture(p: {
     }
     const base = m.resume ? { part: m.resume.part, startMs: m.resume.startMs, ...speechOpt } : speechOpt.speech ? speechOpt : undefined
     const mic = micOpt()
-    attach(begin(dir, base || mic.mic ? { ...base, ...mic } : undefined))
+    attach(begin(dir, base || mic.mic || micMuted ? { ...base, ...mic, ...(micMuted ? { micMuted } : {}) } : undefined))
+    if (micMuted) micState('off')
   })
   p.onStop((m) => { if (session?.id === m.id) void finish() })
 }

@@ -15,7 +15,7 @@ for p in lock["package"]:
     if not p.get("source", "").startswith("registry+"):
         continue
     url = f"https://crates.io/api/v1/crates/{p['name']}/{p['version']}"
-    req = urllib.request.Request(url, headers={"User-Agent": "yogurt-ci (github.com/FrigadeHQ/yogurt)"})
+    req = urllib.request.Request(url, headers={"User-Agent": "yogurt-ci (github.com/YuuhangXie/yogurt-record)"})
     v = json.load(urllib.request.urlopen(req))["version"]
     made = datetime.datetime.fromisoformat(v["created_at"].replace("Z", "+00:00"))
     days = (now - made).days

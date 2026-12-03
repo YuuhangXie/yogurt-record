@@ -751,7 +751,7 @@ final class Recorder {
     // a remembered mic that isn't here today: Auto, quietly (nothing was lost mid-meeting)
     if let uid = micUID, micDevice(uid: uid) == nil { log("the chosen microphone isn't here: using the Mac's"); micUID = nil }
     mic.device = micUID.flatMap(micDevice)
-    if !mic.start() { log("recording without the microphone for now: trying again"); retryMic() }
+    if !micMuted && !mic.start() { log("recording without the microphone for now: trying again"); retryMic() }
     if mic.device == nil { micUID = nil }
     reportMic()
     startSystem()
@@ -810,7 +810,7 @@ final class Recorder {
   }
   /// The output changed and took the mic's engine with it: started again at once, rebuilt only if that fails
   func restartMic() {
-    guard !finishing else { return }
+    guard !finishing, !micMuted else { return }
     me.resync()
     // the chosen mic was unplugged: never start the old engine on it again
     if let uid = micUID, micDevice(uid: uid) == nil { rebuildMic(); return }
@@ -822,7 +822,7 @@ final class Recorder {
   func rebuildMic(after delay: Double = 0.3) {
     micRebuild?.cancel()
     let item = DispatchWorkItem { [unowned self] in
-      guard !self.finishing else { return }
+      guard !self.finishing, !self.micMuted else { return }
       if let uid = self.micUID, micDevice(uid: uid) == nil {
         log("the chosen microphone went away: using the Mac's")
         self.micUID = nil
@@ -864,6 +864,7 @@ final class Recorder {
     if let uid, micDevice(uid: uid) == nil { log("no microphone \(uid) here"); reportMic(); return }
     if uid == micUID && mic.engine != nil { reportMic(); return }
     micUID = uid
+    if micMuted { mic.device = uid.flatMap(micDevice); reportMic(); return }
     me.resync()
     if let dev = uid.flatMap(micDevice) ?? defaultInput(), mic.move(to: dev) {
       if uid == nil { mic.device = nil }
@@ -882,6 +883,8 @@ final class Recorder {
       _ = me.level()
       if off {
         micMuted = true
+        micRebuild?.cancel()
+        mic.stop()
         micSpeechGeneration += 1
         me.onPcm16 = nil
         #if compiler(>=6.2)
@@ -913,7 +916,7 @@ final class Recorder {
       let fields = c.split(separator: " ")
       guard fields.count == 2, let id = Int(fields[1]) else { return }
       setMicMuted(fields[0] == "mute", id: id,
-                  inputReady: mic.engine?.isRunning == true && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
+                  inputReady: (mic.engine?.isRunning == true || mic.start()) && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
     case "stop": finish()
     case _ where c.hasPrefix("mic "): chooseMic(String(c.dropFirst(4)).trimmingCharacters(in: .whitespaces))
     // local measurements only (YOGURT_AUDIO_TEST=1): the engine stopped as a configuration change stops it, then

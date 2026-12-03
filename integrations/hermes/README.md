@@ -1,6 +1,6 @@
 # Yogurt for Hermes
 
-Lets a Hermes agent search and read the meetings in [Yogurt](https://yogurt.so), the free meeting notes app that runs on your own computer: notes, summaries, transcripts and calendar details.
+Lets a Hermes agent search and read the meetings in [Yogurt](https://github.com/YuuhangXie/yogurt-record), the free meeting notes app that runs on your own computer: notes, summaries, transcripts and calendar details.
 
 ```sh
 hermes plugins install yogurt
@@ -9,7 +9,7 @@ hermes plugins enable yogurt
 
 ## What you need
 
-- Yogurt installed and opened once, on Mac, Windows or Linux. [Download it here](https://yogurt.so).
+- Yogurt installed and opened once, on Mac, Windows or Linux. [Download it here](https://github.com/YuuhangXie/yogurt-record).
 - In Yogurt, **Settings → AI apps → Let AI apps read your meetings** turned on. It is off until you turn it on.
 - Node.js 18 or newer, for `npx`.
 

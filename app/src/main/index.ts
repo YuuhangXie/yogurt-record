@@ -1,6 +1,9 @@
 import { nemotronBinary, nemotronModel, nemotronProcess } from './voices/nemotron'
 import { validSpeakerCount, type TranscriptEdit, type TranscriptEditResult } from '../shared/transcriptEdits'
 import { hookModelProviders } from './modelProviders/ipc'
+import { hookExternalLive } from './modelProviders/liveCapture'
+import { longTranscript, useLongTranscription } from './modelProviders/fileTranscription'
+import { ProviderError } from './modelProviders/preferences'
 import { externalSummary } from './modelProviders/summary'
 import { externalTranscript } from './modelProviders/transcription'
 import { createModelStorage, modelsInUse } from './models'
@@ -33,7 +36,7 @@ import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isFake, modelsFolder, userDataDir } from './paths'
 import { logToFile } from './log'
-import { detectsMeetings, includesRecordingCredit, tellsSpeakersApart, loadSettings, localeOf, keepsRecording, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, visibilityOf, summaryLanguageSetting } from './settings'
+import { detectsMeetings, includesRecordingCredit, tellsSpeakersApart, externalLiveTranscription, loadSettings, localeOf, keepsRecording, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, visibilityOf, summaryLanguageSetting } from './settings'
 import { CALL_GONE_MS, micPids, useCallApps, watchEveryMs, type MicApp } from './detect'
 import { systemLocale } from './locale'
 import { language as uiLanguage, onLanguage, setLanguage, t } from '../shared/i18n'
@@ -111,6 +114,8 @@ import { startArgs, startReason, type StartReason } from './startReason'
 import { quitCalledOff, quitting, recordingQuitGuard, started as startedAfterQuit } from './quitByUser'
 import { deleteRecording } from './deleteRecording'
 import { AUDIO_SCHEME, audioExts, createAudioHandler, playbackFile, trackFile, type AudioExt } from './audio'
+import { hookScreenRecording } from './screenRecording'
+import { screenText } from './screenText'
 import { helperDecode, wavDecode } from './asr/backfill'
 import { finishQuit, hookUpdates, updatesDisabledByBuild, updatesOn } from './updates'
 import { companionDeviceName } from './companion/deviceName'
@@ -124,6 +129,7 @@ import type { NoteSaveResult, StartResult } from '../shared/types'
 // the transcript's player streams each meeting's audio from here; seeking needs stream support (before ready)
 protocol.registerSchemesAsPrivileged([{ scheme: AUDIO_SCHEME, privileges: { standard: true, secure: true, stream: true } }])
 
+// Electron also uses this name for its existing Safe Storage keychain item.
 app.setName('Yogurt')
 // Windows shows notifications only for an app with this id (the installer's shortcut carries the same one, electron-builder appId)
 if (process.platform === 'win32') app.setAppUserModelId('so.yogurt.app')
@@ -388,7 +394,7 @@ const fakeCallWatch: Watch = (ids, onLine) => {
 const macName = () => (isFake() ? process.env.YOGURT_FAKE_FULL_NAME ?? 'Sam Rivera' : macFullName())
 
 /** starting and pausing a recording the way home and the widget do, for AI apps (set once detection starts) */
-let recordingControls: { start(o: { eventId?: string; title?: string }): Promise<StartResult>; pause(id: unknown, paused: unknown): boolean } | undefined
+let recordingControls: { start(o: { eventId?: string; title?: string; folderId?: string }): Promise<StartResult>; pause(id: unknown, paused: unknown): boolean } | undefined
 
 /** the processes of a call app on the mic at the last reading (set once detection starts): names come only from them (#98) */
 let micPidsNow: (app: string) => number[] = () => []
@@ -720,6 +726,20 @@ app.whenReady().then(() => {
   ipcMain.handle('setup:skip-upgrade', () => setup.skipUpgrade())
   ipcMain.handle('setup:download-upgrade', () => setup.downloadUpgrade())
   const store = openStore(join(userDataDir(), 'yogurt.db'))
+  const meetingDir = (id: string) => join(userDataDir(), 'meetings', id)
+  const video = hookScreenRecording({
+    window: () => win, dir: meetingDir, known: id => !!store.meeting(id), recording: () => !!activeMeeting(),
+    start: async folderId => {
+      const result = await recordingControls?.start({ folderId })
+      return result && 'id' in result && !result.alreadyRecording ? result.id : null
+    },
+    changed: () => win?.webContents.send('meetings:changed'),
+    fake: isFake(),
+  })
+  onMeetingStop(m => video.stop(m.id))
+  onRecordingEvent(event => {
+    if (event.t === 'paused') video.pause(event.meetingId, event.paused)
+  })
   storeRef = store
   store.markInterrupted()
   const settingsFile = join(userDataDir(), 'settings.json')
@@ -799,10 +819,14 @@ app.whenReady().then(() => {
       ui: () => localeOf(loadSettings(join(userDataDir(), 'settings.json')), systemLocale()), last: () => store.lastLanguage(),
       ...(isFake() ? { locales: async () => ({ available: true, supported: ['en-US', 'es-ES'], installed: ['en-US'] }), install: async () => true } : {}),
     } })
+  const previewLive = hookExternalLive(() => externalLiveTranscription(loadSettings(settingsFile)) ? providerPreferences.external('transcription') : undefined,
+    id => win?.webContents.send('transcript:draft', id))
   ipcMain.handle('transcript:draft',(e,id:unknown)=>{
-    if(e.sender!==win?.webContents||!isId(id)||!store.meeting(id)?.transcriptionAgain)return []
+    if(e.sender!==win?.webContents||!isId(id))return []
+    const live = previewLive(id)
+    if(!live&&!store.meeting(id)?.transcriptionAgain)return []
     const order=store.speakerOrder(id)
-    return (savedTranscriptions.preview(id) ?? store.transcriptionDraft(id)).map((s,i)=>({...s,id:-i-1,speakerColor:speakerColor(s.track,s.speaker,order)}))
+    return (live ?? savedTranscriptions.preview(id) ?? store.transcriptionDraft(id)).map((s,i)=>({...s,id:-i-1,speakerColor:speakerColor(s.track,s.speaker,order)}))
   })
   ipcMain.handle('transcript:get', (_e, id: unknown, o: unknown) => {
     if (!isId(id)) return []
@@ -851,6 +875,7 @@ app.whenReady().then(() => {
   hookCapture({ dirOf: (id) => join(userDataDir(), 'meetings', id), onStart: onMeetingStart, onStop: onMeetingStop, speech: (id) => speechLocaleFor(id),
     beforeSpeech: () => queue.beforeSpeech(),
     mic: () => loadSettings(settingsFile).mic ?? null,
+    recordMicrophone: () => loadSettings(settingsFile).recordMicrophone !== false,
     // recording that can't go on ends the meeting, with the notes kept
     stopMeeting: (id) => { stopMeeting(id, 'recorder') } })
   // 32 GB and up: the notes model reads each meeting in as it happens (notes/readAhead.ts)
@@ -918,7 +943,7 @@ app.whenReady().then(() => {
     store, dirOf: id => join(userDataDir(), 'meetings', id),
     busy: id => resumingId === id || stopSavePending(id),
     // the voices are told apart from the recording: it stays until that is done
-    settle: async id => { await rejoined; await recordingFinished(id); await transcriptFinished(id); await voices.settled(id) },
+    settle: async id => { await rejoined; await recordingFinished(id); await transcriptFinished(id); await voices.settled(id); await video.ready(id) },
     removed: id => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('audio:deleted', id) },
     ...(automatic ? { keep: endedAt => keepsRecording(loadSettings(settingsFile), endedAt) } : {}),
   })
@@ -981,6 +1006,11 @@ app.whenReady().then(() => {
     showLoading: platform !== 'darwin',
     summaryLanguage: () => summaryLanguageSetting(loadSettings(settingsFile)),
     store, queue, model: summaryModel, language: meetingLanguage, onStop: onMeetingStopSaved, named: (id) => callNames.finished(id), earlier: (id) => usesExternal('summary') ? [] : readAhead.parts(id), me,
+    screenText: async (id, signal) => {
+      if (usesExternal('summary') || isFake()) return ''
+      await video.ready(id)
+      return screenText(meetingDir(id), join(modelsFolder(), 'screen-ocr'), signal)
+    },
     transcribed: async (id) => { await recordingFinished(id); await transcriptFinished(id) },
     send: (v) => win?.webContents.send('notes:changed', v),
     // the notes are written: the meeting goes into the library for chat across meetings
@@ -1005,6 +1035,22 @@ app.whenReady().then(() => {
       if (options.external) {
         const provider = providerPreferences.external('transcription')
         if (!provider || !options.save) return false
+        const meeting = store.meeting(id)
+        if (useLongTranscription(provider, meeting?.durationMs, meeting?.expectedSpeakerCount)) {
+          const files = Object.fromEntries((['me', 'them'] as const).flatMap(track => {
+            const path = trackFile(meetingDir(id), track, audioKinds)
+            return path ? [[track, path]] : []
+          }))
+          try {
+            const segments = await longTranscript(id, provider, files, meeting?.expectedSpeakerCount, options.signal ?? new AbortController().signal, options.preview)
+            options.signal?.throwIfAborted()
+            options.save(segments)
+            return true
+          } catch (error) {
+            if (!(error instanceof ProviderError) || ![400, 404, 405, 413, 422].includes(error.status ?? 0)) throw error
+            console.warn('Long transcription route rejected; using the configured short-file endpoint', error.message)
+          }
+        }
         const segments = await externalTranscript(id, tracks, provider, options.signal, options.preview)
         options.signal?.throwIfAborted()
         options.save(segments)
@@ -1171,7 +1217,6 @@ app.whenReady().then(() => {
   ipcMain.handle('conversations:delete', (_e, id: unknown) => { if (isId(id)) conversations.remove(id) })
   // a meeting's two tracks, once recording has finished them (fake mode writes wav stand-ins)
   const audioKinds: AudioExt[] = isFake() && process.env.YOGURT_FAKE_AUDIO_M4A === '1' ? ['m4a'] : audioExts(process.platform, isFake())
-  const meetingDir = (id: string) => join(userDataDir(), 'meetings', id)
   const finishedMeeting = (id: string) => { const m = store.meeting(id); return !!m && m.state !== 'recording' }
   protocol.handle(AUDIO_SCHEME, createAudioHandler({ dirOf: meetingDir, known: finishedMeeting, ready: async (id) => { await rejoined; await recordingSettled(id); if (isFake()) await waitForFakeAudioMetadata() }, exts: audioKinds }))
   ipcMain.handle('audio:delete', (_e, id: unknown) => isId(id) ? removeRecording(id) : 'missing')
@@ -1362,7 +1407,7 @@ app.whenReady().then(() => {
       // Music, recorder files and transcription still receive the same bounded graceful shutdown.
       // the companion says goodbye on the network (so the phone sees the computer leave), for half a second at most
       const companionStopped = Promise.race([companion?.stop(), new Promise((r) => setTimeout(r, 500))])
-      await Promise.all([media.resume(), settleRecording().then(() => settleTranscription()), companionStopped])
+      await Promise.all([media.resume(), settleRecording().then(() => settleTranscription()), companionStopped, recording && video.ready(recording.id)])
       allowQuit = true
       finishQuit()
     })().catch((err) => console.error('quit was cancelled because saving or shutdown failed', err)).finally(() => {
@@ -1379,7 +1424,7 @@ app.whenReady().then(() => {
   ipcMain.handle('meetings:get', (_e, id: unknown) => {
     const m = isId(id) ? getMeeting(id) : undefined
     if (m) store.noteOpened(m.id)
-    return m && { ...m, ...(recordingPaused(m.id) ? { paused: true } : {}) }
+    return m && { ...m, ...(recordingPaused(m.id) ? { paused: true } : {}), ...(previewLive(m.id) ? { liveExternalPreview: true } : {}) }
   })
   // the person's own title for a note
   ipcMain.handle('meetings:rename', (_e, id: unknown, title: unknown) => { if (isId(id) && typeof title === 'string') renameMeeting(id, title) })
@@ -1471,14 +1516,17 @@ app.whenReady().then(() => {
     } catch (e) { console.warn('tidying prepared notes failed', e) }
   }
   tidyPrepared(); setInterval(tidyPrepared, 60_000).unref()
-  // The companion starts listening only when a phone is paired or Settings starts pairing.
+  // Only an existing pairing or the Pair a phone action unlocks the companion's identity.
   app.on('will-quit', () => { void companion?.stop() })
   const meetingsChanged = () => { win?.webContents.send('meetings:changed'); win?.webContents.send('folders:changed') }
   const companionOn = companionWanted(process.env, isFake())
-  // Linux without a secret service: the key is only scrambled on disk (the file is the person's own, mode 600)
-  if (companionOn && !safeStorage.isEncryptionAvailable()) console.warn('COMPANION key not sealed: no system keychain')
-  const companionReady = !companionOn ? Promise.resolve(undefined) : createCompanion({
-    store, userDataDir: userDataDir(), seal: sealSecret, open: openSecret, appVersion: app.getVersion(),
+  const startCompanion = () => createCompanion({
+    store, userDataDir: userDataDir(), open: openSecret, appVersion: app.getVersion(),
+    seal: (plain) => {
+      const sealed = sealSecret(plain)
+      if (sealed.startsWith('b:')) console.warn('COMPANION key not sealed: no system keychain')
+      return sealed
+    },
     deviceName: companionDeviceName, recording: () => !!activeMeeting(),
     log: (...parts) => console.info(...parts),
     // the phone's question asked like one in Ask (it is kept there too), answered once it's written
@@ -1514,7 +1562,11 @@ app.whenReady().then(() => {
       foldersChanged: () => { win?.webContents.send('folders:changed'); folderSuggestions.refresh() },
     },
   }).then((c) => { companion = c; return c }, (err) => { console.error('COMPANION could not start', (err as Error).name); return undefined })
-  hookCompanion({ companion: companionReady, send: (s) => { if (win && !win.isDestroyed()) win.webContents.send('companion:status', s) } })
+  hookCompanion({
+    start: companionOn ? startCompanion : undefined,
+    reconnect: companionOn && !!store.db.prepare('SELECT 1 FROM companion_devices LIMIT 1').get(),
+    send: (s) => { if (win && !win.isDestroyed()) win.webContents.send('companion:status', s) },
+  })
   ipcMain.handle('meetings:cards', (_e, o: { before?: { at: number; id: string }; limit?: number; folder?: string }) => {
     const limit = Math.max(1, Math.min(1000, Number(o?.limit) || 40))
     const b = o?.before

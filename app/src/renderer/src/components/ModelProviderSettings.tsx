@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { t } from '../../../shared/i18n'
-import { MODEL_DEFAULTS, type ModelTask, type ProviderInput, type ProviderPreference, type ProviderPreferences, type ProviderResult } from '../../../shared/modelProviders'
+import { MODEL_DEFAULTS, QWEN_FILE_MODEL, QWEN_LIVE_MODEL, type ModelTask, type ProviderInput, type ProviderPreference, type ProviderPreferences, type ProviderResult } from '../../../shared/modelProviders'
 
 function message(result: ProviderResult, test: boolean): string {
   if (result.ok) return test ? t('Connection succeeded.') : t('Model preference saved.')
@@ -15,7 +15,7 @@ function message(result: ProviderResult, test: boolean): string {
 
 function ProviderEditor({ task, saved, onSaved }: { task: ModelTask; saved: ProviderPreference; onSaved: (prefs: ProviderPreferences) => void }) {
   const id = useId()
-  const [input, setInput] = useState<ProviderInput>(() => ({ mode: saved.mode, endpoint: saved.endpoint, model: saved.model }))
+  const [input, setInput] = useState<ProviderInput>(() => ({ mode: saved.mode, endpoint: saved.endpoint, model: saved.model, liveModel: saved.liveModel, fileModel: saved.fileModel }))
   const [running, setRunning] = useState<'test' | 'save' | null>(null)
   const [feedback, setFeedback] = useState<{ text: string; ok: boolean } | null>(null)
   const update = (patch: Partial<ProviderInput>) => { setInput(previous => ({ ...previous, ...patch })); setFeedback(null) }
@@ -28,7 +28,9 @@ function ProviderEditor({ task, saved, onSaved }: { task: ModelTask; saved: Prov
         setInput(previous => ({ ...previous, apiKey: undefined }))
         onSaved(await window.yogurt.modelProviders.get())
       }
-      setFeedback({ text: message(result, test), ok: result.ok })
+      const scenario = !result.ok && result.scenario
+      const label = scenario === 'live' ? t('Real-time transcription') : scenario === 'long' ? t('Long-file transcription') : scenario === 'short' ? t('Short-file transcription') : null
+      setFeedback({ text: label ? `${label} · ${message(result, test)}` : message(result, test), ok: result.ok })
     } catch {
       setFeedback({ text: t('Model settings could not be saved or tested.'), ok: false })
     } finally { setRunning(null) }
@@ -46,14 +48,25 @@ function ProviderEditor({ task, saved, onSaved }: { task: ModelTask; saved: Prov
       </select>
     </div>
     {input.mode === 'external' && <div className="provider-fields">
-      <p className="settings-description">{task === 'transcription' ? t('After recording, audio is sent to your Qwen speech endpoint.') : t('Transcript and notes are sent to your OpenAI-compatible endpoint when generating a summary.')}</p>
+      <p className="settings-description">{task === 'transcription' ? t('Audio is sent to your Qwen endpoint when the selected transcription mode runs.') : t('Transcript and notes are sent to your OpenAI-compatible endpoint when generating a summary.')}</p>
       {task === 'transcription' && <p className="settings-description">{t('Test connection uses a short public audio sample.')}</p>}
       <label className="settings-label">{t('API endpoint')}
         <input className="settings-name-field" type="url" required maxLength={500} value={input.endpoint} onChange={event => update({ endpoint: event.target.value })} placeholder={task === 'transcription' ? 'https://workspace.cn-beijing.maas.aliyuncs.com' : MODEL_DEFAULTS.summary.endpoint} spellCheck={false} autoCapitalize="off" disabled={!!running} />
       </label>
-      <label className="settings-label">{t('Model ID')}
+      <label className="settings-label">{task === 'transcription' ? t('Short-file transcription') : t('Model ID')}
         <input className="settings-name-field" required maxLength={150} value={input.model} onChange={event => update({ model: event.target.value })} spellCheck={false} autoCapitalize="off" disabled={!!running} />
       </label>
+      {task === 'transcription' && <>
+        <label className="settings-label">{t('Real-time transcription')}
+          <input className="settings-name-field" data-testid="speech-live-model" list={`${id}-live-models`} maxLength={150} value={input.liveModel ?? ''} onChange={event => update({ liveModel: event.target.value })} placeholder={t('Optional model ID')} spellCheck={false} autoCapitalize="off" disabled={!!running} />
+          <datalist id={`${id}-live-models`}><option value={QWEN_LIVE_MODEL} /></datalist>
+        </label>
+        <label className="settings-label">{t('Long-file transcription')}
+          <input className="settings-name-field" data-testid="speech-long-model" list={`${id}-file-models`} maxLength={150} value={input.fileModel ?? ''} onChange={event => update({ fileModel: event.target.value })} placeholder={t('Optional model ID')} spellCheck={false} autoCapitalize="off" disabled={!!running} />
+          <datalist id={`${id}-file-models`}><option value={QWEN_FILE_MODEL} /></datalist>
+        </label>
+        <p className="settings-description">{t('Long-file transcription uploads audio to Alibaba Cloud temporary storage.')}</p>
+      </>}
       <label className="settings-label">{t('API key')}
         <input className="settings-name-field" type="password" maxLength={4096} value={input.apiKey ?? ''} onChange={event => update({ apiKey: event.target.value })} placeholder={saved.hasKey && input.endpoint.trim().replace(/\/+$/, '') === saved.endpoint ? t('API key saved') : undefined} autoComplete="new-password" disabled={!!running} />
       </label>
@@ -68,7 +81,7 @@ function ProviderEditor({ task, saved, onSaved }: { task: ModelTask; saved: Prov
   </form>
 }
 
-export function ModelProviderSettings({ onMode }: { onMode: (external: boolean) => void }) {
+export function ModelProviderSettings({ onMode }: { onMode: (external: boolean, live: boolean) => void }) {
   const [prefs, setPrefs] = useState<ProviderPreferences | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -76,7 +89,7 @@ export function ModelProviderSettings({ onMode }: { onMode: (external: boolean) 
     void window.yogurt.modelProviders.get().then(value => {
       if (active) {
         setPrefs(value)
-        onMode(value.transcription.mode === 'external')
+        onMode(value.transcription.mode === 'external', !!value.transcription.liveModel)
       }
     }).catch(() => { if (active) setFailed(true) })
     return () => { active = false }
@@ -87,7 +100,7 @@ export function ModelProviderSettings({ onMode }: { onMode: (external: boolean) 
     {prefs && <>
       <ProviderEditor task="transcription" saved={prefs.transcription} onSaved={value => {
         setPrefs(value)
-        onMode(value.transcription.mode === 'external')
+        onMode(value.transcription.mode === 'external', !!value.transcription.liveModel)
       }} />
       <ProviderEditor task="summary" saved={prefs.summary} onSaved={setPrefs} />
     </>}

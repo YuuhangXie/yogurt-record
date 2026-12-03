@@ -66,6 +66,11 @@ describe('enhancePrompt', () => {
   it('says when there are no notes of their own', () => {
     expect(enhancePrompt({ ...base, mine: '  ' })).not.toContain('<notes>')
   })
+  it('provides captioned screen evidence only when it was read from the recording', () => {
+    const text = '[0:25] 发布版本 v2.3'
+    expect(enhancePrompt(base)).not.toContain('<screen_text>')
+    expect(enhancePrompt({ ...base, screenText: text })).toContain(`<screen_text>\n${JSON.stringify(text)}\n</screen_text>`)
+  })
 })
 
 describe('enhancePrompt: notes that read like a good note-taker wrote them', () => {
@@ -90,11 +95,9 @@ describe('enhancePrompt: notes that read like a good note-taker wrote them', () 
     const p = enhancePrompt(base)
     const how = p.slice(p.indexOf('</transcript>'))
     for (const x of ['## Next steps', '**', 'by when', 'about 4 minutes', 'Never make anything up', 'small talk', 'most important first', 'side projects']) expect(how).toContain(x)
-    // no sections that restate the topics: what it was for and what came of it belong in the topics
-    for (const x of ['## Purpose', '## Outcome']) expect(how).not.toContain(x)
-    const shape = how.slice(how.lastIndexOf('## <topic>'))
-    expect(shape.indexOf('## <topic>')).toBe(0)
-    expect(shape.indexOf('## <topic>')).toBeLessThan(shape.indexOf('## Next steps'))
+    const shape = how.slice(how.lastIndexOf('The shape'))
+    expect(shape).toMatch(/## Meeting overview[\s\S]+## Meeting minutes[\s\S]+### <topic>[\s\S]+## Next steps/)
+    expect(how).toContain('"会议概览", "会议纪要", and "待办事项"')
     expect(how).toMatch(/Next steps[^\n]*only if/)
   })
   it('a meeting in one room, heard on one mic, is said to be several people under "You"', () => {

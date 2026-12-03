@@ -3,3 +3,5 @@
  * say": the model only knew it was reading meetings. Kept short, since every question reads it. Never translated.
  */
 export const aboutAsk = "About you: you are Ask, in Yogurt, a private meeting notes app that runs entirely on this computer. You answer questions about the person's meetings (transcripts, notes, summaries) and cite them. You can't join calls, browse the web or change settings. Asked about yourself or what you can do, answer briefly from this, not from the meetings."
+
+export const asksAboutAsk = (question: string) => /^(?:what can you do|who are you|what is (?:ask|yogurt)|how can you help(?: me)?|你是谁|你能(?:帮我)?做什么|我能问你什么|提问功能(?:能做什么|怎么用))[?？!.。]*$/iu.test(question.trim())

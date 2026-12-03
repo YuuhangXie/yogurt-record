@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Chunk } from './chunks'
 import type { AgentStep } from '../../shared/askAgent'
 import type { LibrarySource } from '../../shared/types'
+import { fuse } from './vectors'
 
 type Row = Record<string, unknown>
 
@@ -142,19 +143,33 @@ export class Library {
    */
   wordHits(words: string[], meetingIds?: string[], limit = 300, at?: Map<number, number>): number[] {
     if (!words.length || meetingIds?.length === 0) return []
-    const match = words.map((w) => `"${w.replace(/"/g, '')}"`).join(' OR ')
-    const within = meetingIds ? ` AND s.meeting_id IN (${meetingIds.map(() => '?').join(', ')})` : ''
-    const segs = this.db.prepare(`SELECT s.meeting_id AS meeting_id, s.start_ms AS start_ms FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid
-      WHERE segments_fts MATCH ? AND s.hidden = 0${within} ORDER BY segments_fts.rank LIMIT ?`).all(match, ...(meetingIds ?? []), limit) as Row[]
+    const han = words.filter(w => /\p{Script=Han}/u.test(w)).slice(0, 24)
+    const match = words.filter(w => !/\p{Script=Han}/u.test(w)).map(w => `"${w.replace(/"/g, '')}"`).join(' OR ')
+    const within = meetingIds ? ` AND s.meeting_id IN (${meetingIds.map(() => '?').join(',')})` : ''
+    const visible = `s.hidden = 0 AND m.trashed_at IS NULL${within}`
+    const args = [...(meetingIds ?? []), limit]
+    const segs = match ? this.db.prepare(`SELECT s.meeting_id, s.start_ms FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid
+      JOIN meetings m ON m.id = s.meeting_id WHERE segments_fts MATCH ? AND ${visible} ORDER BY segments_fts.rank LIMIT ?`)
+      .all(match, ...args) as Row[] : []
+    // FTS keeps whole Chinese runs together. Look for the query terms inside each visible line.
+    const chinese = han.length ? this.db.prepare(`SELECT s.meeting_id, s.start_ms FROM segments s
+      JOIN meetings m ON m.id = s.meeting_id JOIN json_each(?) AS term ON instr(s.text, term.value) > 0
+      WHERE ${visible} GROUP BY s.id
+      ORDER BY count(*) DESC, sum(length(term.value)) DESC, m.started_at DESC, s.start_ms LIMIT ?`)
+      .all(JSON.stringify(han), ...args) as Row[] : []
     const of = this.db.prepare('SELECT id FROM library_chunks WHERE meeting_id = ? AND start_ms <= ? ORDER BY start_ms DESC LIMIT 1')
-    const out = new Set<number>()
-    for (const s of segs) {
-      const r = of.get(String(s.meeting_id), Number(s.start_ms)) as Row | undefined
-      if (!r || out.has(Number(r.id))) continue
-      out.add(Number(r.id))
-      at?.set(Number(r.id), Number(s.start_ms))
+    const matchedChunks = (lines: Row[]) => {
+      const out = new Set<number>()
+      for (const line of lines) {
+        const r = of.get(String(line.meeting_id), Number(line.start_ms)) as Row | undefined
+        if (!r || out.has(Number(r.id))) continue
+        const id = Number(r.id)
+        out.add(id)
+        if (at && !at.has(id)) at.set(id, Number(line.start_ms))
+      }
+      return [...out]
     }
-    return [...out]
+    return fuse([matchedChunks(chinese), matchedChunks(segs)]).slice(0, limit)
   }
 
   /** every finished meeting not in the Trash, newest first: what chat across meetings can search */

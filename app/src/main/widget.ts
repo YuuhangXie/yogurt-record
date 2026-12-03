@@ -3,7 +3,7 @@ import { BrowserWindow, ipcMain, Notification, screen } from 'electron'
 import { join } from 'node:path'
 import type { Meeting } from './store'
 import { NOTICE_OPEN_MS, WidgetModel } from './widgetModel'
-import { onRecordingEvent, recordingFinished } from './capture'
+import { currentMicState, onRecordingEvent, recordingFinished } from './capture'
 import { onMeetingChange, onMeetingStart, onMeetingStop, stopSavePending } from './meeting'
 import { micIsOff, type WidgetView } from '../shared/types'
 import { floatingType, floatOverFullScreen } from './float'
@@ -174,6 +174,7 @@ export function createWidget(d: { open(meetingId: string): void; stop(meetingId:
     floors.me.length = floors.them.length = 0
     notifyOnChange = false; notice = null; stopPressed = false
     model.start({ id: m.id, title: m.title, transcriptionDeferred: m.transcriptionDeferred, transcriptionManual: m.transcriptionState === 'manual', startedAt: m.resume ? m.resume.startedAt - m.resume.capturedMs : m.startedAt })
+    model.micState = currentMicState(m.id) ?? 'on'
     open(); push()
   })
   onMeetingStop((m: Meeting) => {

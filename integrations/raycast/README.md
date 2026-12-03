@@ -1,6 +1,6 @@
 # Yogurt for Raycast
 
-[Yogurt](https://yogurt.so) is a free, open source meeting notes app. It records your calls without adding a bot, then transcribes and summarizes them on your computer.
+[Yogurt](https://github.com/YuuhangXie/yogurt-record) is a free, open source meeting notes app. It records your calls without adding a bot, then transcribes and summarizes them on your computer.
 
 This extension brings your Yogurt meetings and recording controls into Raycast on Mac.
 
@@ -13,7 +13,7 @@ This extension brings your Yogurt meetings and recording controls into Raycast o
 
 ## Setup
 
-1. Install Yogurt from [yogurt.so](https://yogurt.so) in your Applications folder and keep it running.
+1. Install Yogurt Record from [GitHub Releases](https://github.com/YuuhangXie/yogurt-record/releases) in your Applications folder and keep it running.
 2. In Yogurt, open Settings › Connections and turn on "Let AI apps read your meetings".
 3. For recording controls, also turn on "Let AI apps make changes".
 4. For calendar commands, connect a calendar in Yogurt.

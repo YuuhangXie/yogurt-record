@@ -1,4 +1,4 @@
-# Build and run Yogurt locally
+# Build and run Yogurt Record locally
 
 ## You need
 
@@ -17,8 +17,8 @@ On Linux, clone into a folder whose path has no spaces: Electron's sandbox can't
 ## Run it
 
 ```sh
-git clone https://github.com/YuuhangXie/yogurt-meetings.git
-cd yogurt-meetings
+git clone https://github.com/YuuhangXie/yogurt-record.git
+cd yogurt-record
 pnpm install --frozen-lockfile
 pnpm -C app native   # builds the audio, system and transcription helpers (first time, and after they change)
 pnpm dev             # opens Yogurt from source
@@ -46,15 +46,15 @@ pnpm -C app exec electron-builder --mac dmg --arm64 --publish never -c.mac.ident
 # On Windows, package with --win --x64 --publish never -c.extraMetadata.yogurtPreview=true instead.
 ```
 
-Installers land in `app/dist/`. The local Mac preview uses an ad-hoc signature. The local Windows preview is unsigned.
+Installers land in `app/dist/`. The local Mac preview uses an ad-hoc signature. The local Windows preview is unsigned. Once a local Mac installer is verified, remove its generated `.app` under `app/dist/` and keep the `.dmg`. `app/scripts/release-mac.sh` removes its verified bundle automatically.
 
 ## CI and release
 
 - **CI** runs type checking, unit tests and desktop smoke tests on pull requests and changes to `main`. Select **Run all macOS desktop specs** on a manual run for the full suite.
 - **Preview builds** builds Apple Silicon macOS and Windows x64 installers on demand in GitHub Actions. Download the installers under **Artifacts** after the smoke checks pass.
-- **Release** verifies that an annotated release tag uses the version in `app/package.json` and points to a commit on `main`. It then builds signed packages and stages a GitHub Release draft with checksums. Publish the draft after reviewing the assets and notes.
+- **Release** verifies that an annotated release tag matches `app/package.json` and points to a commit on `main`. A feature preview tag such as `v0.4.0-beta.1` publishes a GitHub prerelease with both installers and checksums after the package checks pass. A stable tag builds signed packages and stages a release draft with checksums.
 
-For a stable release, merge a version bump to `app/package.json` and run `sh app/scripts/release.sh X.Y.Z` from an up-to-date `main`. That command pushes only the annotated version tag. If signing or a smoke check fails, fix the setup and rerun the workflow before publishing.
+For each feature release, merge a version bump and run `sh app/scripts/release.sh X.Y.Z-beta.N` from an up-to-date `main`. For a stable release, use `sh app/scripts/release.sh X.Y.Z`, then review and publish the draft. If a package check fails, fix the setup and rerun before publishing.
 
 Configure signing credentials for the stable release job:
 

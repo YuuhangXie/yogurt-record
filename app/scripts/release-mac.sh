@@ -15,7 +15,7 @@ if [ "$ID" = 'Yogurt Local' ]; then
 fi
 cd "$(dirname "$0")/.."
 PROFILE="${YOGURT_NOTARY_PROFILE:-yogurt-notary}"
-APP=dist/mac-arm64/Yogurt.app
+APP="dist/mac-arm64/Yogurt Record.app"
 set --
 if [ "$LOCAL" = 1 ]; then
   # Pin the exact certificate; never silently fall back to ad-hoc or a different signer.
@@ -93,13 +93,15 @@ if [ "$LOCAL" = 1 ]; then
 
 fi
 if [ "${YOGURT_NOTARIZE:-1}" = 0 ]; then
-  echo "Signed, not notarized: $(pwd)/$DMG"
-  exit 0
+  result='Signed, not notarized'
+else
+  xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
+  xcrun stapler staple "$DMG"
+  xcrun stapler staple "$APP"
+  # stapling changed the disk image: its checksum in latest-mac.yml again
+  node scripts/refresh-latest.mjs dist/latest-mac.yml
+  spctl -a -t open --context context:primary-signature -vv "$DMG"
+  result='Ready to share'
 fi
-xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
-xcrun stapler staple "$DMG"
-xcrun stapler staple "$APP"
-# stapling changed the disk image: its checksum in latest-mac.yml again
-node scripts/refresh-latest.mjs dist/latest-mac.yml
-spctl -a -t open --context context:primary-signature -vv "$DMG"
-echo "Ready to share: $(pwd)/$DMG"
+node -e 'require("node:fs").rmSync(process.argv[1], { recursive: true, force: true })' "$APP"
+echo "$result: $(pwd)/$DMG"

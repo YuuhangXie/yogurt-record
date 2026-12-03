@@ -16,33 +16,40 @@ jobs:
     name: Verify release tag
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      beta: ${{ steps.tag.outputs.beta }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           persist-credentials: false
-      - env:
+      - id: tag
+        env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::Expected an annotated vMAJOR.MINOR.PATCH tag"; exit 1; }
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[1-9][0-9]*)?$ ]] || { echo "::error::Expected an annotated vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-beta.N tag"; exit 1; }
+          beta=false
+          if [[ "$RELEASE_TAG" == *-beta.* ]]; then beta=true; fi
           test "$(git cat-file -t "refs/tags/$RELEASE_TAG")" = tag
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
           test "$RELEASE_TAG" = "v$(jq -r .version app/package.json)"
+          echo "beta=$beta" >> "$GITHUB_OUTPUT"
 
   packages:
-    name: Signed native packages
+    name: Native installers
     needs: version
     uses: ./.github/workflows/preview.yml
     with:
       ref: ${{ github.sha }}
-      release: true
+      release: ${{ needs.version.outputs.beta == 'false' }}
     permissions:
       contents: read
       id-token: write
 
   draft:
-    name: Stage the GitHub release
-    needs: packages
+    name: Prepare the GitHub release
+    needs: [version, packages]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -55,30 +62,51 @@ jobs:
           merge-multiple: true
       - name: Check release assets
         working-directory: files
+        env:
+          BETA: ${{ needs.version.outputs.beta }}
         run: |
-          for f in Yogurt-mac-arm64.dmg Yogurt-mac-arm64.zip Yogurt-windows-x64.exe Yogurt-windows-x64-setup.exe latest-mac.yml latest.yml; do
+          set -euo pipefail
+          required=(Yogurt-mac-arm64.dmg Yogurt-windows-x64.exe)
+          if [ "$BETA" = false ]; then
+            required+=(Yogurt-mac-arm64.zip Yogurt-windows-x64-setup.exe latest-mac.yml latest.yml)
+          fi
+          for f in "${required[@]}"; do
             test -s "$f" || { echo "::error::Missing release asset $f"; exit 1; }
           done
-          cmp Yogurt-windows-x64.exe Yogurt-windows-x64-setup.exe
-          grep -Fq 'Yogurt-mac-arm64.zip' latest-mac.yml
-          grep -Fq 'Yogurt-windows-x64.exe' latest.yml
-          sha256sum Yogurt-* latest*.yml > SHA256SUMS.txt
+          if [ "$BETA" = false ]; then
+            cmp Yogurt-windows-x64.exe Yogurt-windows-x64-setup.exe
+            grep -Fq 'Yogurt-mac-arm64.zip' latest-mac.yml
+            grep -Fq 'Yogurt-windows-x64.exe' latest.yml
+            sha256sum Yogurt-* latest*.yml > SHA256SUMS.txt
+          else
+            sha256sum "${required[@]}" > SHA256SUMS.txt
+          fi
           sha256sum -c SHA256SUMS.txt
       - name: Create or complete the draft
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
+          BETA: ${{ needs.version.outputs.beta }}
         run: |
+          set -euo pipefail
           if draft=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
             if [ "$draft" != true ]; then
               echo "::notice::$RELEASE_TAG is already published"
               exit 0
             fi
           else
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Yogurt Meetings ${RELEASE_TAG#v}"
+            options=()
+            if [ "$BETA" = true ]; then
+              options+=(--prerelease --notes 'Feature preview. macOS uses an ad-hoc signature and Windows is unsigned.')
+            fi
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Yogurt Record ${RELEASE_TAG#v}" "${options[@]}"
           fi
           existing=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-          for f in files/*; do
+          assets=(files/*)
+          if [ "$BETA" = true ]; then
+            assets=(files/Yogurt-mac-arm64.dmg files/Yogurt-windows-x64.exe files/SHA256SUMS.txt)
+          fi
+          for f in "${assets[@]}"; do
             name=${f##*/}
             if grep -Fxq "$name" <<< "$existing"; then
               mkdir -p existing
@@ -88,4 +116,7 @@ jobs:
               gh release upload "$RELEASE_TAG" "$f" --repo "$GITHUB_REPOSITORY"
             fi
           done
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '"Review the draft before publishing: " + .url' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$BETA" = true ]; then
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          fi
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

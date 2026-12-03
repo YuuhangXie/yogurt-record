@@ -1,6 +1,6 @@
 # yogurt-mcp
 
-One command that starts the MCP server of [Yogurt](https://yogurt.so), the free meeting notes app that runs on your own computer. With it, an AI app such as Claude, Cursor or Hermes can search and read your meetings, notes and transcripts.
+One command that starts the MCP server of [Yogurt](https://github.com/YuuhangXie/yogurt-record), the free meeting notes app that runs on your own computer. With it, an AI app such as Claude, Cursor or Hermes can search and read your meetings, notes and transcripts.
 
 ```json
 {
@@ -15,7 +15,7 @@ One command that starts the MCP server of [Yogurt](https://yogurt.so), the free 
 
 ## What you need
 
-- Yogurt installed and opened once, on Mac, Windows or Linux. [Download it here](https://yogurt.so).
+- Yogurt installed and opened once, on Mac, Windows or Linux. [Download it here](https://github.com/YuuhangXie/yogurt-record).
 - In Yogurt, **Settings → AI apps → Let AI apps read your meetings** turned on. It is off until you turn it on. Changing meetings is a second switch, also off.
 - Node.js 18 or newer.
 

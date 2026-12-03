@@ -5,13 +5,13 @@
   "mcpName": "io.github.FrigadeHQ/yogurt",
   "license": "MIT",
   "author": "Frigade",
-  "homepage": "https://yogurt.so",
+  "homepage": "https://github.com/YuuhangXie/yogurt-record",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/FrigadeHQ/yogurt.git",
+    "url": "git+https://github.com/YuuhangXie/yogurt-record.git",
     "directory": "integrations/mcp"
   },
-  "bugs": "https://github.com/FrigadeHQ/yogurt/issues",
+  "bugs": "https://github.com/YuuhangXie/yogurt-record/issues",
   "keywords": [
     "mcp",
     "model-context-protocol",

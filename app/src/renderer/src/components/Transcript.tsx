@@ -1,4 +1,5 @@
 import { InlineError, ReadError } from './InlineError'
+import { Popover } from '@base-ui/react/popover'
 import { TranscriptionNotice, type TranscriptNotice } from './Transcription'
 import {transcriptReplacement} from '../../../shared/transcriptReplacement'
 import { citationTargetIndex } from '../../../shared/citations'
@@ -7,7 +8,7 @@ import { ScrollFade } from './ScrollFade'
 import { Loading } from './Loading'
 import { useLoadingState } from '../useLoadingState'
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
-import { AudioLines, ArrowDown } from './Icons'
+import { AudioLines, ArrowDown, Pencil, Users } from './Icons'
 import type { Segment, TranscriptPartial } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
 import { useLanguage } from '../i18n'
@@ -25,6 +26,7 @@ import { afterFinal, joinWords } from '../../../shared/liveWords'
 import { isMine } from '../../../shared/micVoice'
 
 type Line = Omit<Segment, 'id'> & { id?: number; previous?:boolean }
+type EditTarget = `line:${number}` | `speaker:${number}`
 const key = (l: { track: string; startMs: number }) => `${l.track}:${l.startMs}`
 /** this close to the bottom still counts as reading the latest lines */
 const STICK_PX = 24
@@ -184,27 +186,24 @@ const Row = memo(function Row({ line: l, focused, name, playing, playable, focus
  * The meeting's transcript: each turn carries who said it, following new lines
  * while it records; after the meeting a line plays from that moment, and the player sits at the bottom. The header searches it.
  */
-export function Transcript({ id, notice, processing=false, replacing=false, recording, inline = false, active = true, onClose, focus, toolbar, expectedSpeakerCount = null }: {
-  id: string; notice?: TranscriptNotice; processing?:boolean; replacing?:boolean; recording: boolean; inline?: boolean; active?: boolean; toolbar?: HTMLElement | null; onClose?: () => void
+export function Transcript({ id, notice, processing=false, replacing=false, recording, liveExternalPreview=false, inline = false, active = true, onClose, focus, toolbar, expectedSpeakerCount = null }: {
+  id: string; notice?: TranscriptNotice; processing?:boolean; replacing?:boolean; recording: boolean; liveExternalPreview?: boolean; inline?: boolean; active?: boolean; toolbar?: HTMLElement | null; onClose?: () => void
   expectedSpeakerCount?: number | null
   /** a line to show and mark (an answer's source): ms into the meeting; seq: each time it is asked for */
   focus?: { ms: number; match?: string; seq: number }
 }) {
-  const { lines:savedLines, draft, live, loaded, failed, retry } = useLines(id,replacing)
-  const allLines=useMemo(()=>replacing?transcriptReplacement(savedLines,draft):savedLines,[savedLines,draft,replacing])
+  const { lines:savedLines, draft, live, loaded, failed, retry } = useLines(id,replacing || liveExternalPreview)
+  const allLines = useMemo(() => replacing ? transcriptReplacement(savedLines, draft)
+    : liveExternalPreview ? [...savedLines, ...draft].sort((a, b) => a.startMs - b.startMs) : savedLines, [savedLines,draft,replacing,liveExternalPreview])
   const loadingPhase = useLoadingState(!loaded && !failed)
   const { live: liveSaid, previewed } = useLive(id, recording)
   // the mic's copy of the call (hidden as an echo) never shows
   const timeline = useMemo(() => echoRuns(withLive(allLines, liveSaid)).filter(run => !run.echo), [allLines, liveSaid])
   const lines = useMemo(() => echoRuns(allLines).filter(run => !run.echo).flatMap(run => run.lines), [allLines])
   const [finding, setFinding] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [editId, setEditId] = useState<number>()
+  const editActions = useRef<Popover.Root.Actions>(null)
   const canEdit = inline && !recording && !processing && savedLines.some(line => line.id && !line.hidden)
-  const editable = canEdit && editing
-  const editedLine = editable ? savedLines.find(line => line.id === editId && !line.hidden) : undefined
-  const editorSpeakers = editedLine ? [...new Set(savedLines.filter(line => line.track === editedLine.track && !line.hidden).map(line => line.speaker))] : []
-  useEffect(() => { setEditing(false); setEditId(undefined) }, [id, canEdit])
+  useEffect(() => { editActions.current?.close() }, [id, canEdit, active])
   // a long recording draws its latest lines; the earlier ones on request (recentRuns)
   const [showAll, setShowAll] = useState(false)
   useEffect(() => { setFinding(false); setShowAll(false) }, [id])
@@ -407,23 +406,36 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   const noticeContent = notice && <TranscriptionNotice notice={notice} centered={empty} hasLines={timeline.length > 0} />
   const Surface = inline ? 'section' : 'aside'
 
-  return (
+  const groupSettings = canEdit && <Popover.Root key={id}>
+    <Popover.Trigger className="ghost-btn workspace-icon" aria-label={t('Speaker groups')} title={t('Speaker groups')} data-testid="speaker-group-settings">
+      <Users size={15} aria-hidden="true" />
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={12} positionMethod="fixed" className="transcript-edit-positioner">
+        <Popover.Popup className="menu-entry transcript-edit-popup" aria-label={t('Speaker groups')}>
+          <SpeakerGroups key={expectedSpeakerCount} id={id} expected={expectedSpeakerCount}
+            lines={savedLines.flatMap(line => line.id ? [{ ...line, id: line.id }] : [])} />
+        </Popover.Popup>
+      </Popover.Positioner>
+    </Popover.Portal>
+  </Popover.Root>
+
+  const render = (payload?: EditTarget) => {
+    const [mode, segmentId] = payload?.split(':') ?? []
+    const editedLine = canEdit && payload ? savedLines.find(line => line.id === Number(segmentId) && !line.hidden) : undefined
+    const editorSpeakers = editedLine ? [...new Set(savedLines.filter(line => line.track === editedLine.track && !line.hidden).map(line => line.speaker))] : []
+    return (
     <Surface style={{ '--playback-inset': `${playbackInset}px` } as CSSProperties} data-testid="transcript-panel" aria-label={t('Transcript')} onKeyDown={(e) => { if (!inline && e.key === 'Escape') { e.stopPropagation(); onClose?.() } }}
       className={inline ? 'transcript-inline' : 'chat-in pointer-events-auto absolute inset-x-0 bottom-1 z-20 mx-auto flex h-[min(44vh,480px)] w-[min(720px,calc(100%-48px))] flex-col rounded-xl border border-line bg-float shadow-[var(--shadow)]'}>
-      <TranscriptFind key={id} lines={lines} list={list} active={active} playbackInset={playbackInset} beforeScroll={() => visibility.current?.programmatic()} onFinding={find} toolbar={toolbar} onClose={!inline ? onClose : undefined} />
-      {canEdit && <div className="transcript-edit-bar">
-        <button type="button" className="ghost-btn" aria-pressed={editable} onClick={() => { setEditing(!editing); setEditId(undefined) }}>{editable ? t('Done editing') : t('Edit transcript')}</button>
-        {editable && !editedLine && <span className="settings-description">{t('Choose a line to edit its text or speaker group.')}</span>}
-      </div>}
-      {canEdit && <details className="speaker-groups">
-        <summary className="ghost-btn">{t('Speaker groups')}</summary>
-        <div className="speaker-group-settings">
-          <SpeakerGroups key={`${id}:${expectedSpeakerCount}`} id={id} expected={expectedSpeakerCount}
-            lines={savedLines.flatMap(line => line.id ? [{ ...line, id: line.id }] : [])} />
-        </div>
-      </details>}
-      {editedLine && editedLine.id && <TranscriptEditor key={editedLine.id} line={{ ...editedLine, id: editedLine.id }} speakers={editorSpeakers}
-        onSave={edit => window.yogurt.transcript.edit(id, edit)} onClose={() => setEditId(undefined)} />}
+      <TranscriptFind key={id} lines={lines} list={list} active={active} playbackInset={playbackInset} beforeScroll={() => visibility.current?.programmatic()} onFinding={find} toolbar={toolbar} controls={groupSettings} onClose={!inline ? onClose : undefined} />
+      {editedLine?.id && <Popover.Portal>
+        <Popover.Positioner side="top" align="start" sideOffset={6} collisionPadding={12} positionMethod="fixed" className="transcript-edit-positioner">
+          <Popover.Popup className="menu-entry transcript-edit-popup" aria-label={mode === 'speaker' ? t('Speaker group') : t('Edit transcript')}>
+            <TranscriptEditor key={payload} mode={mode === 'speaker' ? 'speaker' : 'line'} line={{ ...editedLine, id: editedLine.id }} speakers={editorSpeakers}
+              onSave={edit => window.yogurt.transcript.edit(id, edit)} onClose={() => editActions.current?.close()} />
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>}
       <div className="transcript-scroll-wrap relative flex min-h-0 flex-1 flex-col">
         <ScrollFade enabled={active && loaded}><ol id="transcript-lines" data-loaded={loaded} data-loading-phase={loadingPhase} data-testid="transcript" data-replacing={replacing&&processing} ref={list} onScroll={onScroll} onWheel={theirs} onTouchStart={theirs} onPointerDown={theirs} onKeyDownCapture={theirs} onKeyDown={onKeyDown} onCopy={copyAsShown} className="loading-content transcript-loading-content flex flex-1 flex-col gap-2 overflow-y-auto px-4 pb-4 pt-2 text-sm leading-[1.55]">
           {!empty && noticeContent && <li className="transcription-notice-slot">{noticeContent}</li>}
@@ -449,7 +461,12 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
               <li key={transcriptRowKey(first.track, groups[i - 1]?.at(-1))} data-testid="transcript-turn" data-track={first.track} className={`transcript-turn flex flex-col gap-[5px] ${me ? 'items-end' : 'items-start'}`}>
                 {/* the other side's name heads their turn; the mic's side needs none, its bubbles sit at the end */}
                 <p className={me ? 'sr-only' : 'turn-head flex items-baseline gap-2 px-1 text-xs'}>
-                  <span data-testid="transcript-who" data-color={color} data-folder-color={color === undefined ? undefined : SPEAKER_COLORS[color]} className={`line-who font-medium ${me ? '' : 'text-muted'} ${named ? 'name-in' : 'invisible'}`}>{who(first)}</span>
+                  {canEdit && !me && !('live' in first) && first.id && first.id > 0
+                    ? <Popover.Trigger payload={`speaker:${first.id}`} data-testid="transcript-who" data-color={color}
+                        data-folder-color={color === undefined ? undefined : SPEAKER_COLORS[color]}
+                        className="line-who transcript-speaker-trigger font-medium text-muted name-in"
+                        title={t('Rename or merge {speaker}', { speaker: who(first) })}>{who(first)}</Popover.Trigger>
+                    : <span data-testid="transcript-who" data-color={color} data-folder-color={color === undefined ? undefined : SPEAKER_COLORS[color]} className={`line-who font-medium ${me ? '' : 'text-muted'} ${named ? 'name-in' : 'invisible'}`}>{who(first)}</span>}
                   <time className="turn-time tabular-nums text-muted">{clock(first.startMs)}</time>
                 </p>
                 {bubbles(turn).map((b, i, groups) => (
@@ -461,8 +478,8 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
                         <Fragment key={k}>{i > 0 && ' '}
                           <Row line={x} focused={k === focusedKey} name={who(x)}
                             playing={k === shownKey} playable={playable} focusable={k === tabKey} arrived={!x.previous&&live.current.has(k) ? (previewed(x) ? 'settle' : 'fade') : null} onPlay={onPlay} onFocusLine={setFocusKey} />
-                          {editable && x.id && x.id > 0 && <button type="button" className="ghost-btn transcript-line-edit"
-                            aria-label={t('Edit transcript line at {time}', { time: clock(x.startMs) })} onClick={() => setEditId(x.id)}>{t('Edit')}</button>}
+                          {canEdit && x.id && x.id > 0 && <Popover.Trigger payload={`line:${x.id}`} className="ghost-btn transcript-line-edit"
+                            aria-label={t('Edit transcript line at {time}', { time: clock(x.startMs) })} title={t('Edit this line')}><Pencil size={10} aria-hidden="true" /></Popover.Trigger>}
                         </Fragment>
                       )
                     })}
@@ -490,5 +507,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
         row?.scrollIntoView({ block: 'center' })
       } : undefined} onTime={onTime} onPlaying={setAudioOn} onBusy={on => visibility.current?.pin(on)} /></div>}
     </Surface>
-  )
+    )
+  }
+  return canEdit ? <Popover.Root<EditTarget> actionsRef={editActions}>{({ payload }) => render(payload)}</Popover.Root> : render()
 }

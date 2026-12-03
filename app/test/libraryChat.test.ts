@@ -231,7 +231,8 @@ it('an empty chip scope never reads unrelated meetings, while folder and meeting
   const folder = t.store.createFolder('Project')
   const id = t.library.current([{ kind: 'folder', id: folder.id }])
   await t.chats.ask(id, 'What was decided?').done
-  expect(t.prompts[0]).not.toContain('Twenty dollars a seat')
+  expect(t.prompts).toEqual([])
+  expect(t.chats.view(id)?.turns[0]).toMatchObject({ status: 'done', sources: [], answer: expect.stringContaining('select a meeting') })
   t.store.addToFolder(folder.id, t.meeting.id)
   const prepared = t.store.createMeeting({ title: 'Prep', startedAt: now, endedAt: null, state: 'prepared', eventId: null, app: null, attendees: [] })
   t.store.setNotes(prepared.id, { mine: 'Ask about the October budget.' })
@@ -402,8 +403,9 @@ describe('one question from another app (askOnce)', () => {
   it('reads only the meetings it is given', async () => {
     const t = await rig()
     const folder = t.store.createFolder('Project')
-    await t.chats.askOnce('What was decided?', [{ kind: 'folder', id: folder.id }])
-    expect(t.prompts[0]).not.toContain('Twenty dollars a seat')
+    const got = await t.chats.askOnce('What was decided?', [{ kind: 'folder', id: folder.id }])
+    expect(t.prompts).toEqual([])
+    expect(got).toMatchObject({ sources: [], answer: expect.stringContaining('select a meeting') })
   })
   it('says the notes model is not ready instead of waiting for it', async () => {
     const t = await rig({ waitsForModel: () => true })

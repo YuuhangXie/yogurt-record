@@ -17,7 +17,7 @@ MCP server `yogurt`, started through `npx yogurt-mcp`. The server is inside the 
 
 ## When a tool says something is off or missing
 
-- "Yogurt isn't installed": the user downloads it at https://yogurt.so, opens it, then restarts Hermes.
+- "Yogurt isn't installed": the user downloads it at https://github.com/YuuhangXie/yogurt-record, opens it, then restarts Hermes.
 - "connecting AI apps turned off": the user turns on Settings → AI apps → Let AI apps read your meetings, in Yogurt.
 - "not change them": changes are a second switch, "Let AI apps make changes". Don't ask for it unless the user wants something changed.
 

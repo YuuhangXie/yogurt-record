@@ -139,6 +139,20 @@ const api: YogurtApi = {
       return () => { ipcRenderer.removeListener('transcript:partial', on) }
     },
   },
+  screenRecording: {
+    sources: (kind) => ipcRenderer.invoke('screen-recording:sources', kind),
+    select: (id) => ipcRenderer.invoke('screen-recording:select', id),
+    begin: (folderId) => ipcRenderer.invoke('screen-recording:begin', folderId),
+    append: (id, bytes) => ipcRenderer.invoke('screen-recording:append', id, bytes),
+    frame: (id, at, bytes) => ipcRenderer.invoke('screen-recording:frame', id, at, bytes),
+    finish: (id) => ipcRenderer.invoke('screen-recording:finish', id),
+    status: (id) => ipcRenderer.invoke('screen-recording:status', id),
+    onState: (cb) => {
+      const receive = (_event: unknown, state: import('../shared/screenRecording').ScreenRecordingState) => cb(state)
+      ipcRenderer.on('screen-recording:state', receive)
+      return () => ipcRenderer.off('screen-recording:state', receive)
+    },
+  },
   notes: {
     get: (id) => ipcRenderer.invoke('notes:get', id),
     setMine: (id, md, revision) => ipcRenderer.invoke('notes:set-mine', id, md, revision),
@@ -321,6 +335,7 @@ const api: YogurtApi = {
     setTranscriptionTiming: value => ipcRenderer.invoke('settings:transcription-timing', value),
     setSummaryTiming: value => ipcRenderer.invoke('settings:summary-timing', value),
     setRecordingReminder: (on) => ipcRenderer.invoke('settings:recording-reminder', on),
+    setRecordMicrophone: (on) => ipcRenderer.invoke('settings:record-microphone', on),
     setKeepRecordings: (on) => ipcRenderer.invoke('settings:keep-recordings', on),
     setJargon: (terms) => ipcRenderer.invoke('settings:jargon', terms),
     setLanguage: (id) => ipcRenderer.invoke('settings:language', id),

@@ -23,6 +23,7 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   /** The optional bigger notes model stays off until explicitly downloaded again. */
   notesUpgradeSkipped?: boolean
   modelProviders?: Partial<Record<ModelTask, StoredProvider>>
+  recordMicrophone?: boolean
   /** no screen sets this: "whisper" turns Parakeet off and transcribes as before it existed (also YOGURT_ASR=whisper) */
   asr?: string
   /** a meeting was in a language Parakeet doesn't cover: the bigger whisper for this computer is kept (and fetched where it is missing) */
@@ -99,6 +100,10 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
 
 /** "English only" unless Multi-language or another language was picked */
 export const spokenSetting = (s: Settings): Spoken => spokenOf(s.spoken)
+
+export const externalLiveTranscription = (s: Settings): boolean =>
+  s.modelProviders?.transcription?.mode === 'external' && !!s.modelProviders.transcription.liveModel
+  && (s.transcriptionTiming === 'live' || (s.transcriptionTiming === undefined && s.liveTranscript !== false))
 
 export const transcriptionTimingSetting = (s: Settings): TranscriptionTiming =>
   s.transcriptionTiming === 'manual' ? 'manual' :

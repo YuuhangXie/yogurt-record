@@ -52,7 +52,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../src/main/float', async (real) => ({ ...(await real<typeof import('../src/main/float')>()), floatOverFullScreen: vi.fn() }))
 vi.mock('../src/main/paths', () => ({ isFake: () => state.fake }))
-vi.mock('../src/main/capture', () => ({ onRecordingEvent: (fn: (event: any) => void) => { state.recording = fn }, recordingFinished: () => state.finished() }))
+vi.mock('../src/main/capture', () => ({ onRecordingEvent: (fn: (event: any) => void) => { state.recording = fn }, recordingFinished: () => state.finished(), currentMicState: () => undefined }))
 vi.mock('../src/main/meeting', () => ({
   onMeetingStart: (fn: (meeting: any) => void) => { state.start = fn },
   onMeetingChange: (fn: (meeting: any) => void) => { state.change = fn }, onMeetingStop: (fn: (meeting: any) => void) => { state.stop = fn }, stopSavePending: () => state.stopPending,

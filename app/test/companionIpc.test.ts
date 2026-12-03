@@ -34,7 +34,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('companion IPC', () => {
   it('opens only the fixed privacy pane on macOS, ignoring renderer-supplied URLs', async () => {
     vi.stubGlobal('process', { ...process, platform: 'darwin' })
-    hookCompanion({ companion: Promise.resolve(undefined), send: () => {} })
+    hookCompanion({ send: () => {} })
     await handlers.get('companion:open-network-settings')!({}, 'https://example.invalid', 'file:///tmp/example')
     expect(shell.openExternal).toHaveBeenCalledExactlyOnceWith('x-apple.systempreferences:com.apple.preference.security')
     vi.stubGlobal('process', { ...process, platform: 'win32' })
@@ -42,11 +42,26 @@ describe('companion IPC', () => {
     expect(shell.openExternal).toHaveBeenCalledOnce()
   })
 
-  it('waits for the companion, answers its status and pushes changes to the window', async () => {
+  it('only starts an unpaired companion when pairing is requested', async () => {
+    const f = fake()
+    const start = vi.fn(async () => f.c)
+    hookCompanion({ start, send: () => {} })
+    expect(await call('companion:status')).toEqual(idle)
+    expect(await call('companion:cancel-pairing')).toEqual(idle)
+    expect(await call('companion:unpair')).toEqual(idle)
+    expect(start).not.toHaveBeenCalled()
+    expect(await call('companion:start-pairing')).toEqual({ ok: true, status: idle })
+    expect(start).toHaveBeenCalledOnce()
+    expect(f.c.startPairing).toHaveBeenCalledOnce()
+  })
+
+  it('reconnects at startup, waits for its status and pushes changes to the window', async () => {
     const f = fake()
     const sent: CompanionStatus[] = []
     let ready!: (c: typeof f.c) => void
-    hookCompanion({ companion: new Promise((r) => { ready = r }), send: (s) => sent.push(s) })
+    const start = vi.fn(() => new Promise<typeof f.c>((r) => { ready = r }))
+    hookCompanion({ start, reconnect: true, send: (s) => sent.push(s) })
+    expect(start).toHaveBeenCalledOnce()
     const pending = call('companion:status')
     ready(f.c)
     expect(await pending).toEqual(idle)
@@ -55,15 +70,24 @@ describe('companion IPC', () => {
     expect(sent.at(-1)).toEqual(paired)
   })
 
-  it('has no status when the companion did not start (fake mode, or it failed)', async () => {
-    hookCompanion({ companion: Promise.resolve(undefined), send: () => {} })
+  it('has no status when the companion is unavailable', async () => {
+    hookCompanion({ send: () => {} })
     expect(await call('companion:status')).toBeNull()
     expect(await call('companion:start-pairing')).toEqual({ ok: false, status: null })
   })
 
+  it('can retry pairing if initialization failed', async () => {
+    const f = fake()
+    const start = vi.fn(async () => f.c).mockRejectedValueOnce(new Error('initialization failed'))
+    hookCompanion({ start, send: () => {} })
+    expect(await call('companion:start-pairing')).toEqual({ ok: false, status: idle })
+    expect(await call('companion:start-pairing')).toEqual({ ok: true, status: idle })
+    expect(start).toHaveBeenCalledTimes(2)
+  })
+
   it('starts pairing and says when it could not, with the status explaining why', async () => {
     const f = fake()
-    hookCompanion({ companion: Promise.resolve(f.c), send: () => {} })
+    hookCompanion({ start: async () => f.c, send: () => {} })
     expect(await call('companion:start-pairing')).toEqual({ ok: true, status: idle })
     f.c.startPairing.mockImplementationOnce(async () => { f.set({ ...idle, error: 'listen' }); throw new Error('listen') })
     expect(await call('companion:start-pairing')).toEqual({ ok: false, status: { ...idle, error: 'listen' } })
@@ -71,7 +95,7 @@ describe('companion IPC', () => {
 
   it('cancels and unpairs, answering the new status', async () => {
     const f = fake()
-    hookCompanion({ companion: Promise.resolve(f.c), send: () => {} })
+    hookCompanion({ start: async () => f.c, reconnect: true, send: () => {} })
     expect(await call('companion:cancel-pairing')).toEqual(idle)
     expect(f.c.cancelPairing).toHaveBeenCalledOnce()
     expect(await call('companion:unpair')).toEqual(idle)

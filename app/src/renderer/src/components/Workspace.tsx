@@ -1,5 +1,6 @@
 import { WorkspaceFolders } from '../folders'
 import { AudioUploadHost } from './AudioUpload'
+import { ScreenRecordingHost } from './ScreenRecording'
 import { toasts } from './TrashToast'
 import { askDestination, askOverDialogs } from '../../../shared/askContext'
 import { Tooltip } from '@base-ui/react/tooltip'
@@ -135,6 +136,7 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
       </header>
       <WorkspaceFolders value={folders}>{children}</WorkspaceFolders>
       <AudioUploadHost />
+      <ScreenRecordingHost />
 
     </div>
   </div>

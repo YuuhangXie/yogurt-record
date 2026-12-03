@@ -158,7 +158,7 @@ impl Recorder {
         if speech { eprintln!("speech: this build uses Whisper for live words"); self.send(obj([("t", s("speech-off"))])) }
         // a remembered mic that isn't here today: Auto, quietly (nothing was lost mid-meeting)
         if let Some(uid) = self.mic_uid.clone() { if !self.mic_here(&uid) { eprintln!("the chosen microphone isn't here: using the default"); self.mic_uid = None } }
-        if !self.start_mic() {
+        if !self.mic_muted && !self.start_mic() {
             if self.mic_uid.is_some() {
                 eprintln!("couldn't choose the microphone: using the default");
                 self.mic_uid = None;
@@ -206,6 +206,7 @@ impl Recorder {
     }
     /// A new stream on the chosen mic (or the default). The time in between is silence in me.ogg.
     fn rebuild_mic(&mut self) {
+        if self.mic_muted { return }
         self.me.resync();
         if !self.start_mic() {
             // the chosen mic can't be recorded from: Auto, and the picker is told
@@ -221,6 +222,7 @@ impl Recorder {
         if let Some(u) = &uid { if !self.mic_here(u) { eprintln!("no microphone {u} here"); self.report_mic(); return } }
         if uid == self.mic_uid && self.mic.is_some() { self.report_mic(); return }
         self.mic_uid = uid;
+        if self.mic_muted { self.report_mic(); return }
         self.me.resync();
         if self.start_mic() { self.warn("device-changed"); self.report_mic(); return }
         eprintln!("moving the microphone failed: building it again");
@@ -240,9 +242,12 @@ impl Recorder {
                 if changing {
                     self.me.resync();
                     self.me.level();
+                    if off {
+                        if let Some(c) = self.mic.take() { c.stop() }
+                        self.mic_on = None;
+                    } else if self.mic.is_none() { self.start_mic(); }
                     self.mic_muted = off || self.mic.is_none();
                     if !self.mic_muted { self.mic_from = Some(boundary); }
-                    if !off && self.mic.is_none() { self.settle.now(Instant::now()); }
                 }
                 self.send(obj([("t", s("mic-muted")), ("id", n(id as f64)), ("muted", J::Bool(self.mic_muted)), ("ms", n((self.start_ms + boundary).ceil()))]));
                 if changing { self.me.pad_to((boundary * 48.0).ceil() as u64); }

@@ -8,7 +8,8 @@ import { providerEvents } from './http'
 import { ProviderError, type ExternalModel } from './preferences'
 
 const RATE = 16_000
-const CHUNK = 240 * RATE
+// 16-bit PCM grows by a third in a data URI. Keep the request well below common 10 MB gateway limits.
+const CHUNK = 180 * RATE
 const CONTEXT = 12 * RATE
 const ENDPOINT = '/api/v1/services/aigc/multimodal-generation/generation'
 
@@ -38,11 +39,15 @@ export async function cloudSpeech(model: ExternalModel, samples: Float32Array, r
   const turns = (preview: boolean) => [...sentences.values()].flatMap(raw => {
     if (!preview && raw.sentence_end === false) return []
     const words = (raw.words ?? []).flatMap(w => timed(w, limit) ?? [])
-    if (!remote && words.length) return phraseTurns(words)
-    const line = timed({ ...raw, punctuation: undefined }, limit) ?? (words.length && raw.text?.trim() ? { start: words[0].start, end: words.at(-1)!.end, text: raw.text } : undefined)
-    if (!line) return []
     const label = raw.speaker_id
-    return [{ ...line, words, speaker: typeof label === 'string' || typeof label === 'number' ? String(label) : null }]
+    const speaker = typeof label === 'string' || typeof label === 'number' ? String(label) : null
+    const text = raw.text?.trim() ? raw.text + (raw.punctuation ?? '') : ''
+    // Some providers return times for only part of a turn. Keep the full spoken text in that case.
+    const matchesText = !text || joinSaid(words.map(w => w.text)).replace(/\s/gu, '') === text.replace(/\s/gu, '')
+    if (words.length && matchesText) return phraseTurns(words, speaker)
+    const line = timed({ ...raw, text, punctuation: undefined }, limit) ?? (words.length && text ? { start: words[0].start, end: words.at(-1)!.end, text } : undefined)
+    if (!line) return []
+    return [{ ...line, words: [], speaker }]
   })
   for await (const event of events) {
     const result = event as SpeechReply | null
@@ -65,12 +70,12 @@ export async function cloudSpeech(model: ExternalModel, samples: Float32Array, r
   return final
 }
 
-function phraseTurns(words: Word[]): Turn[] {
+function phraseTurns(words: Word[], speaker: string | null): Turn[] {
   const turns: Turn[] = []
   let current: Word[] = []
   const flush = () => {
     if (!current.length) return
-    turns.push({ start: current[0].start, end: current.at(-1)!.end, text: joinSaid(current.map(w => w.text)), speaker: null, words: current })
+    turns.push({ start: current[0].start, end: current.at(-1)!.end, text: joinSaid(current.map(w => w.text)), speaker, words: current })
     current = []
   }
   for (const word of words) {
@@ -143,7 +148,7 @@ export async function externalTranscript(id: string, tracks: Partial<Record<Trac
   const mic = tracks.me && audioWindows(tracks.me, signal)
   const system = tracks.them && audioWindows(tracks.them, signal)
 
-  const read = async (track: Track, { samples, at, prefix }: AudioWindow) => {
+  const read = async (track: Track, { samples, at, prefix }: AudioWindow, maySplit = true): Promise<void> => {
     if (!samples.some(sample => sample !== 0)) {
       if (track === 'them') previous = []
       return
@@ -158,20 +163,31 @@ export async function externalTranscript(id: string, tracks: Partial<Record<Trac
       let { start, text } = line
       if (start < cut) {
         const words = line.words.filter(w => (w.start + w.end) / 2 >= cut)
-        if (!words.length) return []
-        start = Math.max(cut, words[0].start)
-        text = joinSaid(words.map(w => w.text))
+        if (words.length) {
+          start = Math.max(cut, words[0].start)
+          text = joinSaid(words.map(w => w.text))
+        } else if (!line.words.length && (line.start + line.end) / 2 >= cut) start = cut
+        else return []
       }
       return text.trim() && line.end > start ? [{ meetingId: id, track, startMs: start, endMs: line.end, text, speaker: track === 'me' ? 'me' : line.speaker }] : []
     })
     let lastPreview = 0
-    const result = await cloudSpeech(model, samples, track === 'them', signal, onPreview && (partial => {
+    const preview = onPreview && ((partial: Turn[]) => {
       const now = Date.now()
       if (now - lastPreview < 250) return
       let next = nextSpeaker
       const lines = linesOf(link(partial, () => `Speaker ${next++}`))
       if (lines.length) { lastPreview = now; onPreview(orderedLines([...segments, ...lines])) }
-    }))
+    })
+    let result: Turn[]
+    try { result = await cloudSpeech(model, samples, track === 'them', signal, preview) }
+    catch (error) {
+      if (!maySplit || samples.length < 60 * RATE || !(error instanceof ProviderError) || ![400, 413, 422].includes(error.status ?? 0)) throw error
+      const mid = Math.floor(samples.length / 2), overlapStart = mid - CONTEXT
+      await read(track, { samples: samples.subarray(0, mid), at, prefix }, false)
+      await read(track, { samples: samples.subarray(overlapStart), at: at + overlapStart / 16, prefix: CONTEXT / 16 }, false)
+      return
+    }
     const linked = link(result, () => `Speaker ${nextSpeaker++}`)
     segments.push(...linesOf(linked))
     onPreview?.(orderedLines(segments))

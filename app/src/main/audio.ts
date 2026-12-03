@@ -2,10 +2,11 @@ import { createReadStream, existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { CLEAN_MIC } from './asr/cleanMic'
+import { SCREEN_RECORDING } from '../shared/screenRecording'
 
 /** yogurt-audio://<meetingId>/<track>: a meeting's recording, for the transcript's player */
 export const AUDIO_SCHEME = 'yogurt-audio'
-const TRACKS = ['me', 'them'] as const
+const TRACKS = ['me', 'them', 'screen'] as const
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** The bytes a Range header asks for (the first range only): null for the whole file, 'bad' when it can't be served */
@@ -49,8 +50,8 @@ export function playbackFile(dir: string, track: string, exts: readonly AudioExt
 }
 
 /**
- * Serves only me and them of a meeting the store knows, from its own folder, once its files are final
- * (the m4a is only playable after the recorder closes it). Range requests let the player seek.
+ * Serves the saved audio and screen video of a meeting the store knows, from its own folder.
+ * Range requests let the player seek.
  */
 export function createAudioHandler(p: { dirOf: (id: string) => string; known: (id: string) => boolean; ready: (id: string) => Promise<void>; exts: readonly AudioExt[] }) {
   return async (req: Request): Promise<Response> => {
@@ -59,11 +60,11 @@ export function createAudioHandler(p: { dirOf: (id: string) => string; known: (i
     const id = url.hostname, track = url.pathname.slice(1)
     if (url.protocol !== `${AUDIO_SCHEME}:` || !UUID.test(id) || !(TRACKS as readonly string[]).includes(track) || !p.known(id)) return notFound()
     await p.ready(id)
-    const file = playbackFile(p.dirOf(id), track, p.exts)
+    const file = track === 'screen' ? join(p.dirOf(id), SCREEN_RECORDING) : playbackFile(p.dirOf(id), track, p.exts)
     if (!file) return notFound()
     let size: number
     try { size = statSync(file).size } catch { return notFound() }
-    const type = TYPES[file.slice(file.lastIndexOf('.') + 1) as AudioExt]
+    const type = track === 'screen' ? 'video/webm' : TYPES[file.slice(file.lastIndexOf('.') + 1) as AudioExt]
     const range = parseRange(req.headers.get('range'), size)
     if (range === 'bad') return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
     const { start, end } = range ?? { start: 0, end: size - 1 }

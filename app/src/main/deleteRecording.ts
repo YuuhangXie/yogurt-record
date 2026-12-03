@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import type { Store } from './store'
 import { isId } from './ipcArgs'
 import type { DeleteRecordingResult } from '../shared/types'
+import { SCREEN_FRAMES, SCREEN_PARTIAL, SCREEN_RECORDING } from '../shared/screenRecording'
 
-/** Only audio files go away. No meeting rows, text, people or folder links change. */
+/** Remove the recording media and keep the meeting and its notes. */
 export async function deleteRecording(id: string, p: {
   store: Pick<Store, 'meeting' | 'segments' | 'notes'>
   dirOf: (id: string) => string
@@ -43,9 +44,10 @@ export async function deleteRecording(id: string, p: {
     if (files.some(f => /^part\.\d+\.json$|^(me|them)\.\d+\.(m4a|ogg|wav)$/.test(f))) return 'failed'
     // Native joins retain exact audio inputs here, sometimes as hard links.
     rmSync(join(dir, 'original'), { recursive: true, force: true })
+    rmSync(join(dir, SCREEN_FRAMES), { recursive: true, force: true })
     // Unlink synchronously so a resumed recording cannot start between the guard and deletion.
     // and what was worked out from the audio for telling its voices apart (voices/precompute.ts)
-    for (const f of files) if (/^(me|them)(\.joined|-clean)?\.(m4a|ogg|wav|f32)(\.joined|\.tmp|\.part)?$/.test(f) || f === 'voices.cache') unlinkSync(join(dir, f))
+    for (const f of files) if (/^(me|them)(\.joined|-clean)?\.(m4a|ogg|wav|f32)(\.joined|\.tmp|\.part)?$/.test(f) || [SCREEN_RECORDING, SCREEN_PARTIAL, 'voices.cache'].includes(f)) unlinkSync(join(dir, f))
     try { p.removed(id) } catch (e) { console.warn('recording deleted; window refresh failed', id, e) }
     return 'deleted'
   } catch (e) {
