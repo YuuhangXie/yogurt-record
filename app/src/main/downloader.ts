@@ -160,6 +160,13 @@ export async function ensureFile(opts: EnsureOpts, deps: DownloadDeps = realDeps
   const fileName = safeRelPath(opts.fileName ?? fileNameFor(opts.url))
   const path = join(opts.dir, fileName)
   if (isVerified(opts.dir, fileName, opts.sha256)) return path
+  // already here without its marker (put there by hand, or a marker lost): checked once, then kept. A blocked
+  // download (HTTP 403 behind a proxy) must not stop setup when the right file is in place (#233)
+  if (existsSync(path) && (await deps.hashFile(path)) === opts.sha256) {
+    opts.signal?.throwIfAborted()
+    writeFileSync(marker(opts.dir, fileName), opts.sha256)
+    return path
+  }
 
   const free = await deps.freeDiskGB(opts.dir)
   const need = opts.sizeGB - partialDownloadGB(opts.dir, fileName) + DISK_HEADROOM_GB - free
