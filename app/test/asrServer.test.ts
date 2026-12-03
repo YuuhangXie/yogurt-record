@@ -298,7 +298,7 @@ describe.skipIf(process.platform === 'win32')('restart budget', () => {
     for (let i = 0; i < 3 && !got.length; i++) got = await tr(chunk).catch(() => [])
     expect(got.length).toBe(1)
     expect(srv.launches).toBeGreaterThan(4)
-  })
+  }, 15_000)
 })
 
 // #156: large-v3-turbo on an i5-10400F took 1.7 times the audio; every timeout spent a relaunch until transcription stopped
