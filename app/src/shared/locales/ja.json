@@ -151,6 +151,7 @@
   "Deleted meetings stay here for a while, so you can bring them back.": "削除したミーティングはしばらくここに残るので、元に戻せます。",
   "Design review": "デザインレビュー",
   "Download interrupted. Check your connection and try again.": "ダウンロードが中断されました。接続を確認して、もう一度お試しください。",
+  "Your network is blocking the download. Try another Wi-Fi, or turn off your VPN or proxy, then try again.": "ネットワークがダウンロードをブロックしています。別のWi-Fiを試すか、VPNやプロキシをオフにしてから、もう一度お試しください。",
   "Downloading the transcription model": "文字起こしモデルをダウンロード中",
   "Earlier": "それ以前",
   "Edit": "編集",

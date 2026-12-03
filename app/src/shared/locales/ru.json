@@ -156,6 +156,7 @@
   "Deleted meetings stay here for a while, so you can bring them back.": "Удалённые встречи остаются здесь какое-то время, чтобы их можно было вернуть.",
   "Design review": "Обзор дизайна",
   "Download interrupted. Check your connection and try again.": "Загрузка прервана. Проверьте подключение и попробуйте ещё раз.",
+  "Your network is blocking the download. Try another Wi-Fi, or turn off your VPN or proxy, then try again.": "Ваша сеть блокирует загрузку. Попробуйте другой Wi-Fi или отключите VPN или прокси и попробуйте ещё раз.",
   "Downloading the transcription model": "Загрузка модели транскрипции",
   "Earlier": "Ранее",
   "Edit": "Правка",

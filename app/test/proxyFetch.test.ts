@@ -183,4 +183,9 @@ describe('friendly', () => {
     expect(friendly(new TypeError('fetch failed'))).toBe(friendly(new Error('net::ERR_PROXY_CONNECTION_FAILED')))
     expect(friendly(new Error('net::ERR_CONNECTION_RESET'))).toContain('Download interrupted')
   })
+
+  it('says the network is blocking it when the server refuses us, since trying again never helps (#233)', () => {
+    for (const status of [401, 403, 407]) expect(friendly(new Error(`Download failed: HTTP ${status}`))).toContain('Your network is blocking the download')
+    expect(friendly(new Error('Download failed: HTTP 503'))).toContain('Download interrupted')
+  })
 })

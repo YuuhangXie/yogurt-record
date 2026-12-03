@@ -154,6 +154,7 @@
   "Deleted meetings stay here for a while, so you can bring them back.": "A törölt megbeszélések egy ideig itt maradnak, így visszahozhatod őket.",
   "Design review": "Dizájnáttekintés",
   "Download interrupted. Check your connection and try again.": "A letöltés megszakadt. Ellenőrizd a kapcsolatot, és próbáld újra.",
+  "Your network is blocking the download. Try another Wi-Fi, or turn off your VPN or proxy, then try again.": "A hálózatod blokkolja a letöltést. Próbálj másik Wi-Fit, vagy kapcsold ki a VPN-t vagy a proxyt, aztán próbáld újra.",
   "Downloading the transcription model": "Átírási modell letöltése",
   "Earlier": "Korábban",
   "Edit": "Szerkesztés",
