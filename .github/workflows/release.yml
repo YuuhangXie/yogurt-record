@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       beta: ${{ steps.tag.outputs.beta }}
+      notarize_mac: ${{ steps.tag.outputs.notarize_mac }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -26,6 +27,7 @@ jobs:
       - id: tag
         env:
           RELEASE_TAG: ${{ github.ref_name }}
+          NOTARIZE_MAC_PRERELEASES: ${{ vars.YOGURT_NOTARIZE_MAC_PRERELEASES }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[1-9][0-9]*)?$ ]] || { echo "::error::Expected an annotated vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-beta.N tag"; exit 1; }
@@ -34,7 +36,10 @@ jobs:
           test "$(git cat-file -t "refs/tags/$RELEASE_TAG")" = tag
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
           test "$RELEASE_TAG" = "v$(jq -r .version app/package.json)"
+          notarize_mac=false
+          if [ "$beta" = false ] || [ "$NOTARIZE_MAC_PRERELEASES" = true ]; then notarize_mac=true; fi
           echo "beta=$beta" >> "$GITHUB_OUTPUT"
+          echo "notarize_mac=$notarize_mac" >> "$GITHUB_OUTPUT"
 
   packages:
     name: Native installers
@@ -43,6 +48,13 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: ${{ needs.version.outputs.beta == 'false' }}
+      notarize_mac: ${{ needs.version.outputs.notarize_mac == 'true' }}
+    secrets:
+      MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+      MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     permissions:
       contents: read
       id-token: write
@@ -87,6 +99,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
           BETA: ${{ needs.version.outputs.beta }}
+          NOTARIZE_MAC: ${{ needs.version.outputs.notarize_mac }}
         run: |
           set -euo pipefail
           if draft=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
@@ -97,7 +110,9 @@ jobs:
           else
             options=()
             if [ "$BETA" = true ]; then
-              options+=(--prerelease --notes 'Feature preview. macOS uses an ad-hoc signature and Windows is unsigned.')
+              mac_note='macOS uses an ad-hoc signature.'
+              if [ "$NOTARIZE_MAC" = true ]; then mac_note='macOS is signed with Developer ID and notarized by Apple.'; fi
+              options+=(--prerelease --notes "Feature preview. $mac_note Windows is unsigned.")
             fi
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Yogurt Record ${RELEASE_TAG#v}" "${options[@]}"
           fi
