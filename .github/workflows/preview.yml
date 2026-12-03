@@ -18,10 +18,25 @@ on:
         description: Build signed packages for a release
         type: boolean
         default: false
+      notarize_mac:
+        description: Sign and notarize the macOS installer independently of Windows signing
+        type: boolean
+        default: false
       linux:
         description: Also build the Linux AppImage
         type: boolean
         default: false
+    secrets:
+      MAC_CERT_P12_BASE64:
+        required: false
+      MAC_CERT_PASSWORD:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_APP_SPECIFIC_PASSWORD:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
 
 permissions:
   contents: read
@@ -45,7 +60,7 @@ jobs:
     name: macOS ARM64 installer
     runs-on: macos-26
     timeout-minutes: 60
-    environment: ${{ inputs.release && 'release-signing' || 'preview-build' }}
+    environment: ${{ (inputs.release || inputs.notarize_mac) && 'release-signing' || 'preview-build' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -65,21 +80,29 @@ jobs:
         working-directory: app
         env:
           RELEASE: ${{ inputs.release == true }}
+          NOTARIZE_MAC: ${{ inputs.release || inputs.notarize_mac }}
           CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          if [ "$RELEASE" = true ]; then
+          if [ "$NOTARIZE_MAC" = true ]; then
             for key in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
               [ -n "${!key}" ] || { echo "::error::Missing release-signing credential $key"; exit 1; }
             done
-            pnpm exec electron-builder --mac --arm64 --publish never -c.mac.notarize=true
+            args=(--mac --arm64 --publish never)
+            if [ "$RELEASE" != true ]; then
+              args=(--mac dmg --arm64 --publish never -c.extraMetadata.yogurtPreview=true)
+            fi
+            pnpm exec electron-builder "${args[@]}" -c.forceCodeSigning=true -c.mac.notarize=true
+            xcrun stapler validate "dist/mac-arm64/Yogurt Record.app"
+            spctl --assess --type execute --verbose=2 "dist/mac-arm64/Yogurt Record.app"
             xcrun notarytool submit dist/Yogurt-mac-arm64.dmg --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
             xcrun stapler staple dist/Yogurt-mac-arm64.dmg
             xcrun stapler validate dist/Yogurt-mac-arm64.dmg
-            node scripts/refresh-latest.mjs dist/latest-mac.yml
+            spctl --assess --type open --context context:primary-signature --verbose=2 dist/Yogurt-mac-arm64.dmg
+            if [ "$RELEASE" = true ]; then node scripts/refresh-latest.mjs dist/latest-mac.yml; fi
           else
             unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
             export CSC_IDENTITY_AUTO_DISCOVERY=false

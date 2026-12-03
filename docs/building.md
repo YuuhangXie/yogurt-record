@@ -56,11 +56,15 @@ Installers land in `app/dist/`. The local Mac preview uses an ad-hoc signature. 
 
 For each feature release, merge a version bump and run `sh app/scripts/release.sh X.Y.Z-beta.N` from an up-to-date `main`. For a stable release, use `sh app/scripts/release.sh X.Y.Z`, then review and publish the draft. If a package check fails, fix the setup and rerun before publishing.
 
-Configure signing credentials for the stable release job:
+Configure signing credentials before distributing notarized Mac packages and signed Windows packages:
 
 | Platform | GitHub configuration |
 | --- | --- |
 | Apple Silicon macOS | Secrets `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID` |
 | Windows x64 | Variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `WINDOWS_PUBLISHER_NAME`, `WINDOWS_CERT_PROFILE`, `WINDOWS_SIGNING_ACCOUNT`, and `WINDOWS_SIGNING_ENDPOINT` |
 
-Put signing configuration in the `release-signing` environment when the repository plan supports it. Configure Azure Artifact Signing with a federated identity for this repository and environment. Private installers are downloaded by signed-in repository members. The builds keep the in-app updater disabled because GitHub requires credentials to read private release assets.
+Put signing configuration in the `release-signing` environment when the repository plan supports it. The Apple credentials can also be set as repository Actions secrets. Use a **Developer ID Application** certificate and export it with its private key as a password-protected `.p12`.
+
+Set the repository Actions variable `YOGURT_NOTARIZE_MAC_PRERELEASES` to `true` once the Apple credentials are in place. Beta tags will produce a signed and notarized Mac installer without requiring Windows signing. The build validates the notarization tickets and Gatekeeper status for the app and disk image before publishing the installer. Without Apple credentials, beta tags use ad-hoc Mac signing and macOS can require a first-launch exception.
+
+Configure Azure Artifact Signing with a federated identity for this repository and environment before a stable Windows release. Private installers are downloaded by signed-in repository members. The builds keep the in-app updater disabled because GitHub requires credentials to read private release assets.
