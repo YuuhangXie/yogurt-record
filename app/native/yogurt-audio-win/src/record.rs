@@ -250,7 +250,7 @@ impl Recorder {
 
     /// A new stream on the chosen mic (or the default). The time in between is silence in me.ogg, so it stays on meeting time.
     fn rebuild_mic(&mut self) {
-        if self.mic_muted {
+        if self.mic_muted && self.mic.is_none() {
             return;
         }
         if let Some(uid) = &self.mic_uid {
@@ -296,7 +296,7 @@ impl Recorder {
             return;
         }
         self.mic_uid = uid;
-        if self.mic_muted {
+        if self.mic_muted && self.mic.is_none() {
             self.report_mic();
             return;
         }
@@ -334,12 +334,7 @@ impl Recorder {
                 if changing {
                     self.me.resync();
                     self.me.level();
-                    if off {
-                        self.mic_rebuild = None;
-                        if let Some(s) = self.mic.take() {
-                            s.stop();
-                        }
-                    } else if self.mic.is_none() {
+                    if !off && self.mic.is_none() {
                         self.start_mic(true);
                     }
                     self.mic_muted = off || self.mic.is_none();

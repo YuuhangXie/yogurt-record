@@ -279,8 +279,10 @@ check(code == 0 and all(0 < info["tracks"][t]["bitsPerSecond"] < 40000 for t in 
 first_ms = info.get("durationMs", 0)
 
 # --- a restart: part 1 on meeting time, then join ----------------------------------------------------
+before_restart = input_stream_ids()
 r2 = Run(["record", "--dir", meet, "--part", "1", "--start-ms", str(first_ms), "--mic-muted"])
 time.sleep(3)
+check(len(input_stream_ids() - before_restart) == 1, "muted startup opens only the system audio stream")
 code = r2.stop(eof=True)
 check(code == 0, "end of stdin finishes and exits 0 (got %s)" % code)
 check(not r2.of("pcm", track="me"), "a replacement helper is muted from its first sample through Stop")

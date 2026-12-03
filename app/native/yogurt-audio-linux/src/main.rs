@@ -206,7 +206,7 @@ impl Recorder {
     }
     /// A new stream on the chosen mic (or the default). The time in between is silence in me.ogg.
     fn rebuild_mic(&mut self) {
-        if self.mic_muted { return }
+        if self.mic_muted && self.mic.is_none() { return }
         self.me.resync();
         if !self.start_mic() {
             // the chosen mic can't be recorded from: Auto, and the picker is told
@@ -222,7 +222,7 @@ impl Recorder {
         if let Some(u) = &uid { if !self.mic_here(u) { eprintln!("no microphone {u} here"); self.report_mic(); return } }
         if uid == self.mic_uid && self.mic.is_some() { self.report_mic(); return }
         self.mic_uid = uid;
-        if self.mic_muted { self.report_mic(); return }
+        if self.mic_muted && self.mic.is_none() { self.report_mic(); return }
         self.me.resync();
         if self.start_mic() { self.warn("device-changed"); self.report_mic(); return }
         eprintln!("moving the microphone failed: building it again");
@@ -242,10 +242,7 @@ impl Recorder {
                 if changing {
                     self.me.resync();
                     self.me.level();
-                    if off {
-                        if let Some(c) = self.mic.take() { c.stop() }
-                        self.mic_on = None;
-                    } else if self.mic.is_none() { self.start_mic(); }
+                    if !off && self.mic.is_none() { self.start_mic(); }
                     self.mic_muted = off || self.mic.is_none();
                     if !self.mic_muted { self.mic_from = Some(boundary); }
                 }

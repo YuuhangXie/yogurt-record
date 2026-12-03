@@ -810,7 +810,7 @@ final class Recorder {
   }
   /// The output changed and took the mic's engine with it: started again at once, rebuilt only if that fails
   func restartMic() {
-    guard !finishing, !micMuted else { return }
+    guard !finishing, !micMuted || mic.engine != nil else { return }
     me.resync()
     // the chosen mic was unplugged: never start the old engine on it again
     if let uid = micUID, micDevice(uid: uid) == nil { rebuildMic(); return }
@@ -822,7 +822,7 @@ final class Recorder {
   func rebuildMic(after delay: Double = 0.3) {
     micRebuild?.cancel()
     let item = DispatchWorkItem { [unowned self] in
-      guard !self.finishing, !self.micMuted else { return }
+      guard !self.finishing, !self.micMuted || self.mic.engine != nil else { return }
       if let uid = self.micUID, micDevice(uid: uid) == nil {
         log("the chosen microphone went away: using the Mac's")
         self.micUID = nil
@@ -864,7 +864,7 @@ final class Recorder {
     if let uid, micDevice(uid: uid) == nil { log("no microphone \(uid) here"); reportMic(); return }
     if uid == micUID && mic.engine != nil { reportMic(); return }
     micUID = uid
-    if micMuted { mic.device = uid.flatMap(micDevice); reportMic(); return }
+    if micMuted && mic.engine == nil { mic.device = uid.flatMap(micDevice); reportMic(); return }
     me.resync()
     if let dev = uid.flatMap(micDevice) ?? defaultInput(), mic.move(to: dev) {
       if uid == nil { mic.device = nil }
@@ -883,8 +883,6 @@ final class Recorder {
       _ = me.level()
       if off {
         micMuted = true
-        micRebuild?.cancel()
-        mic.stop()
         micSpeechGeneration += 1
         me.onPcm16 = nil
         #if compiler(>=6.2)
