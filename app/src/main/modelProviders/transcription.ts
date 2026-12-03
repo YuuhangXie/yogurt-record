@@ -4,7 +4,7 @@ import { EchoDetector } from '../asr/echoDetect'
 import type { Track } from '../capture'
 import type { Segment } from '../store'
 import { joinSaid } from '../../shared/said'
-import { providerJson } from './http'
+import { providerEvents } from './http'
 import { ProviderError, type ExternalModel } from './preferences'
 
 const RATE = 16_000
@@ -16,7 +16,8 @@ type Word = { start: number; end: number; text: string }
 type Turn = Word & { speaker: string | null; words: Word[] }
 type AudioWindow = { samples: Float32Array; at: number; prefix: number }
 type CloudWord = { begin_time?: number; end_time?: number; text?: string; punctuation?: string }
-type CloudTurn = CloudWord & { speaker_id?: number | string | null; words?: CloudWord[] }
+type CloudTurn = CloudWord & { sentence_id?: number; sentence_end?: boolean; speaker_id?: number | string | null; words?: CloudWord[] }
+type SpeechReply = { code?: string; output?: { text?: string; sentence?: CloudTurn; sentences?: CloudTurn[] } }
 
 function timed(raw: CloudWord, limit: number): Word | undefined {
   const start = raw.begin_time, end = raw.end_time
@@ -24,28 +25,44 @@ function timed(raw: CloudWord, limit: number): Word | undefined {
   return { start: Math.round(start), end: Math.min(limit, Math.round(end)), text: raw.text + (raw.punctuation ?? '') }
 }
 
-export async function cloudSpeech(model: ExternalModel, samples: Float32Array, remote: boolean, signal?: AbortSignal, fetcher = fetch): Promise<Turn[]> {
-  const result = await providerJson(model, ENDPOINT, {
+export async function cloudSpeech(model: ExternalModel, samples: Float32Array, remote: boolean, signal?: AbortSignal,
+  onPreview?: (turns: Turn[]) => void, fetcher = fetch): Promise<Turn[]> {
+  const events = providerEvents(model, ENDPOINT, {
     model: model.model,
     input: { messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: `data:audio/wav;base64,${wavBytes(samples).toString('base64')}` } }] }] },
     parameters: { format: 'wav', sample_rate: '16000', speaker_diarization_enabled: remote },
-  }, signal, { 'X-DashScope-SSE': 'disable' }, fetcher) as { code?: string; output?: { text?: string; sentence?: CloudTurn; sentences?: CloudTurn[] } }
-  const output = result?.output
-  if (!output || result.code || typeof output.text !== 'string') throw new ProviderError('unsupported')
-  if (!output.text.trim()) return []
+  }, signal, fetcher)
   const limit = Math.ceil(samples.length / (RATE / 1000))
-  const sentences = output.sentences?.length ? output.sentences : output.sentence ? [output.sentence] : []
-  const turns = sentences.flatMap(raw => {
+  const sentences = new Map<number, CloudTurn>()
+  let seenOutput = false, heardText = false
+  const turns = (preview: boolean) => [...sentences.values()].flatMap(raw => {
+    if (!preview && raw.sentence_end === false) return []
     const words = (raw.words ?? []).flatMap(w => timed(w, limit) ?? [])
-    if (!remote && !output.sentences?.length && words.length) return phraseTurns(words)
+    if (!remote && words.length) return phraseTurns(words)
     const line = timed({ ...raw, punctuation: undefined }, limit) ?? (words.length && raw.text?.trim() ? { start: words[0].start, end: words.at(-1)!.end, text: raw.text } : undefined)
     if (!line) return []
     const label = raw.speaker_id
     return [{ ...line, words, speaker: typeof label === 'string' || typeof label === 'number' ? String(label) : null }]
   })
+  for await (const event of events) {
+    const result = event as SpeechReply | null
+    if (result?.code) throw new ProviderError('unsupported')
+    const output = result?.output
+    if (!output) continue
+    const batch = output.sentences?.length ? output.sentences : output.sentence ? [output.sentence] : []
+    if (typeof output.text === 'string' || batch.length) seenOutput = true
+    if (output.text?.trim()) heardText = true
+    for (const sentence of batch) {
+      const key = sentence.sentence_id ?? sentence.begin_time
+      if (typeof key === 'number') sentences.set(key, sentence)
+    }
+    if (batch.length) onPreview?.(turns(true))
+  }
+  if (!seenOutput || [...sentences.values()].some(sentence => sentence.sentence_end === false)) throw new ProviderError('unsupported')
+  const final = turns(false)
   // An endpoint that only returns plain text cannot safely replace a timed transcript.
-  if (!turns.length) throw new ProviderError('unsupported')
-  return turns
+  if (!final.length && heardText) throw new ProviderError('unsupported')
+  return final
 }
 
 function phraseTurns(words: Word[]): Turn[] {
@@ -117,7 +134,8 @@ function linkSpeakers(previous: Turn[], next: Turn[], until: number, name: () =>
 }
 
 /** Transcribe the two saved tracks and publish the result only after both have been read. */
-export async function externalTranscript(id: string, tracks: Partial<Record<Track, AsyncIterable<Float32Array>>>, model: ExternalModel, signal?: AbortSignal): Promise<Omit<Segment, 'id'>[]> {
+export async function externalTranscript(id: string, tracks: Partial<Record<Track, AsyncIterable<Float32Array>>>, model: ExternalModel,
+  signal?: AbortSignal, onPreview?: (lines: Omit<Segment, 'id'>[]) => void): Promise<Omit<Segment, 'id'>[]> {
   let nextSpeaker = 1
   let previous: Turn[] = []
   const segments: Omit<Segment, 'id'>[] = []
@@ -130,21 +148,33 @@ export async function externalTranscript(id: string, tracks: Partial<Record<Trac
       if (track === 'them') previous = []
       return
     }
-    const result = await cloudSpeech(model, samples, track === 'them', signal)
-    const absolute = result.map(line => ({ ...line, start: line.start + at, end: line.end + at, words: line.words.map(w => ({ ...w, start: w.start + at, end: w.end + at })) }))
-    const linked = track === 'them' ? linkSpeakers(previous, absolute, at + prefix, () => `Speaker ${nextSpeaker++}`) : absolute
-    for (const line of linked) {
+    const link = (result: Turn[], name: () => string) => {
+      const absolute = result.map(line => ({ ...line, start: line.start + at, end: line.end + at, words: line.words.map(w => ({ ...w, start: w.start + at, end: w.end + at })) }))
+      return track === 'them' ? linkSpeakers(previous, absolute, at + prefix, name) : absolute
+    }
+    const linesOf = (linked: Turn[]) => linked.flatMap(line => {
       const cut = at + prefix
-      if (line.end <= cut) continue
+      if (line.end <= cut) return []
       let { start, text } = line
       if (start < cut) {
         const words = line.words.filter(w => (w.start + w.end) / 2 >= cut)
-        if (!words.length) continue
+        if (!words.length) return []
         start = Math.max(cut, words[0].start)
         text = joinSaid(words.map(w => w.text))
       }
-      if (text.trim() && line.end > start) segments.push({ meetingId: id, track, startMs: start, endMs: line.end, text, speaker: track === 'me' ? 'me' : line.speaker })
-    }
+      return text.trim() && line.end > start ? [{ meetingId: id, track, startMs: start, endMs: line.end, text, speaker: track === 'me' ? 'me' : line.speaker }] : []
+    })
+    let lastPreview = 0
+    const result = await cloudSpeech(model, samples, track === 'them', signal, onPreview && (partial => {
+      const now = Date.now()
+      if (now - lastPreview < 250) return
+      let next = nextSpeaker
+      const lines = linesOf(link(partial, () => `Speaker ${next++}`))
+      if (lines.length) { lastPreview = now; onPreview(orderedLines([...segments, ...lines])) }
+    }))
+    const linked = link(result, () => `Speaker ${nextSpeaker++}`)
+    segments.push(...linesOf(linked))
+    onPreview?.(orderedLines(segments))
     if (track === 'them') previous = linked.filter(line => line.end > at + (samples.length - CONTEXT) / 16)
   }
 
@@ -178,8 +208,12 @@ export async function externalTranscript(id: string, tracks: Partial<Record<Trac
       }
     }
   }
+  return orderedLines(segments)
+}
+
+function orderedLines(segments: Omit<Segment, 'id'>[]) {
   const last = { me: -1, them: -1 }
-  return segments.sort((a, b) => a.startMs - b.startMs).map(line => {
+  return [...segments].sort((a, b) => a.startMs - b.startMs).map(line => {
     // The transcript view identifies a line by track and start time, including overlapping voices.
     const startMs = Math.max(line.startMs, last[line.track] + 1)
     last[line.track] = startMs

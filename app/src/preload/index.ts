@@ -121,6 +121,7 @@ const api: YogurtApi = {
     get: (id, o) => ipcRenderer.invoke('transcript:get', id, o),
     restore: (id, ids) => ipcRenderer.invoke('transcript:restore', id, ids),
     edit: (id, edit) => ipcRenderer.invoke('transcript:edit', id, edit),
+    speakerCount: (id, count) => ipcRenderer.invoke('transcript:speaker-count', id, count),
     onSegment: (cb) => {
       const on = (_e: unknown, seg: Parameters<typeof cb>[0]) => cb(seg)
       ipcRenderer.on('transcript:segment', on)

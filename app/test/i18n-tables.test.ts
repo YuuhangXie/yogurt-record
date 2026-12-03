@@ -8,6 +8,13 @@ import { i18nKeys } from '../scripts/i18n-keys.mjs'
 const keys: string[] = i18nKeys()
 // This build's meeting model settings and transcript editor ship in English and Chinese.
 const englishFallback = new Set([
+  "The speech test audio is missing from this app build.",
+  "The API responded without speech for the test sample.",
+  "Test connection uses a short public audio sample.",
+  "Expected speakers",
+  "Detected speaker groups",
+  "Detected and expected speaker counts differ.",
+  "Speaker groups",
   "API endpoint",
   "API key saved",
   "After recording, audio is sent to your Qwen speech endpoint.",
@@ -48,7 +55,7 @@ const englishFallback = new Set([
   "Transcript and notes are sent to your OpenAI-compatible endpoint when generating a summary.",
   "Transcript text",
   "Transcription model",
-  "Unlock your system keychain to save this API key.",
+  "Unlock your system keychain or re-enter the API key.",
 ])
 const dir = join(__dirname, '../src/shared/locales')
 const load = (id: string): Record<string, Entry> => JSON.parse(readFileSync(join(dir, `${id}.json`), 'utf8'))

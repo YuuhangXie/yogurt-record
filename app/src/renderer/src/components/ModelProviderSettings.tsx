@@ -4,9 +4,11 @@ import { MODEL_DEFAULTS, type ModelTask, type ProviderInput, type ProviderPrefer
 
 function message(result: ProviderResult, test: boolean): string {
   if (result.ok) return test ? t('Connection succeeded.') : t('Model preference saved.')
-  if (result.error === 'keychain') return t('Unlock your system keychain to save this API key.')
+  if (result.error === 'keychain') return t('Unlock your system keychain or re-enter the API key.')
   if (result.error === 'authentication') return t('The provider rejected the API key. Check the key and endpoint.')
   if (result.error === 'unreachable') return t('The provider could not be reached. Check the endpoint and try again.')
+  if (result.error === 'test-sample') return t('The speech test audio is missing from this app build.')
+  if (result.error === 'test-no-speech') return t('The API responded without speech for the test sample.')
   if (result.error === 'unsupported') return t('The provider did not accept this model or request.')
   return t('Enter a valid endpoint, model ID and any required API key.')
 }
@@ -45,6 +47,7 @@ function ProviderEditor({ task, saved, onSaved }: { task: ModelTask; saved: Prov
     </div>
     {input.mode === 'external' && <div className="provider-fields">
       <p className="settings-description">{task === 'transcription' ? t('After recording, audio is sent to your Qwen speech endpoint.') : t('Transcript and notes are sent to your OpenAI-compatible endpoint when generating a summary.')}</p>
+      {task === 'transcription' && <p className="settings-description">{t('Test connection uses a short public audio sample.')}</p>}
       <label className="settings-label">{t('API endpoint')}
         <input className="settings-name-field" type="url" required maxLength={500} value={input.endpoint} onChange={event => update({ endpoint: event.target.value })} placeholder={task === 'transcription' ? 'https://workspace.cn-beijing.maas.aliyuncs.com' : MODEL_DEFAULTS.summary.endpoint} spellCheck={false} autoCapitalize="off" disabled={!!running} />
       </label>

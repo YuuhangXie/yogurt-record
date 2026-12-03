@@ -1,4 +1,5 @@
 import { ipcMain, safeStorage, type BrowserWindow } from 'electron'
+import { clipStart } from '../asr/speedCheck'
 import type { ModelTask, ProviderInput, ProviderResult } from '../../shared/modelProviders'
 import { modelPreferences, ProviderError } from './preferences'
 import { externalSummary } from './summary'
@@ -40,7 +41,11 @@ export function hookModelProviders(file: string, window: () => BrowserWindow | n
     trusted(event)
     const selected = taskOf(task)
     const model = prefs.candidate(selected, inputOf(input))
-    if (selected === 'transcription') await cloudSpeech(model, new Float32Array(16_000), false)
+    if (selected === 'transcription') {
+      const sample = clipStart()
+      if (!sample) throw new ProviderError('test-sample')
+      if (!(await cloudSpeech(model, sample, true)).length) throw new ProviderError('test-no-speech')
+    }
     else await externalSummary(model).chat('Reply with OK.', () => {}, { maxTokens: 24 })
   }))
   return prefs

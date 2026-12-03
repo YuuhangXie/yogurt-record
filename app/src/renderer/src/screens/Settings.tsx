@@ -263,7 +263,6 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
           <AboutYogurt />
         </>)}
         {page('recording', () => <>
-          <ModelProviderSettings onMode={updateExternalSpeech} />
           <div className="settings-group"><LoadingContent pending={!prefs} testId="settings-loading">
             <div className="settings-row">
               <span className="settings-label settings-row-copy">{t('Microphone')}</span>
@@ -322,6 +321,7 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
                 className="settings-name-field" />
             </div>
           </LoadingContent></div>
+          <ModelProviderSettings onMode={updateExternalSpeech} />
           {permissions(['mic', 'systemAudio', 'accessibility'])}
           <h2 className="settings-section-heading">{t('Language')}</h2>
           <div data-testid="settings-language" className="settings-group">

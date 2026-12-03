@@ -4,13 +4,12 @@ import { Menu } from '@base-ui/react/menu'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { Logo as CornerMark } from './Logo'
 import { ActionTooltipPopup } from './ActionTooltipPopup'
-import { Keyboard, Megaphone, MessageCircle, RotateCw, SidebarSettings as Settings, Trash2 } from './Icons'
+import { Keyboard, RotateCw, SidebarSettings as Settings, Trash2 } from './Icons'
 import type { UpdateStatus } from '../../../shared/types'
 import { dirOf, language, t } from '../../../shared/i18n'
 import { keys } from '../keys'
-import { cornerLinks, cornerRows, knownRelease, newerRelease, restartState } from './cornerMenuModel'
+import { cornerRows, newerRelease, restartState } from './cornerMenuModel'
 
-const seenKey = 'yogurt.corner-menu.opened-release'
 // Older builds saved the ready version here when the menu was opened.
 const downloadedKey = 'yogurt.corner-menu.noticed-update'
 function readVersion(key: string) {
@@ -25,7 +24,6 @@ function saveVersion(key: string, version: string | null) {
 
 export function CornerMenu({ visible, section, recording, go, shortcuts }: { visible: boolean; section: string; recording: boolean; go(route: string): void; shortcuts(): void }) {
   const [{ status, downloaded }, setUpdate] = useState<{ status?: UpdateStatus; downloaded?: string | null }>({})
-  const [seen, setSeen] = useState(() => readVersion(seenKey))
   const [open, setOpen] = useState(false)
   const [entering, setEntering] = useState(false)
   const [pending, setPending] = useState(false)
@@ -54,21 +52,9 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
     }
     const off = window.yogurt.updates.onStatus(update)
     void window.yogurt.updates.status().then(next => { if (!updated) update(next) }).catch(() => {})
-    const sync = (event: StorageEvent) => {
-      if (event.key === seenKey || event.key === null) setSeen(readVersion(seenKey))
-    }
-    window.addEventListener('storage', sync)
-    return () => { active = false; off(); window.removeEventListener('storage', sync) }
+    return () => { active = false; off() }
   }, [])
 
-  const release = knownRelease(status)
-  const unread = newerRelease(release, seen)
-  const rememberRelease = async () => {
-    const opened = release ?? knownRelease(await window.yogurt.updates.status().catch(() => undefined))
-    if (!opened || !newerRelease(opened, seen) || !newerRelease(opened, readVersion(seenKey))) return
-    setSeen(opened)
-    saveVersion(seenKey, opened)
-  }
   const restart = restartState(status, recording)
   const showRestart = restart !== 'hidden' || !!downloaded
   const updateVersion = downloaded || status?.next
@@ -91,11 +77,8 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
     if (next === 'shortcuts') shortcuts()
     else if (next !== 'settings' || section !== '/settings') go('/' + next)
   }
-  const labels = {
-    news: t("What's new"), github: t('Star us on GitHub'), discord: t('Join Discord'),
-    shortcuts: t('Keyboard shortcuts'), feedback: t('Send feedback'), settings: t('Settings'), trash: t('Trash'),
-  }
-  const glyphs = { news: Megaphone, shortcuts: Keyboard, feedback: MessageCircle, settings: Settings, trash: Trash2 }
+  const labels = { shortcuts: t('Keyboard shortcuts'), settings: t('Settings'), trash: t('Trash') }
+  const glyphs = { shortcuts: Keyboard, settings: Settings, trash: Trash2 }
   const shortcutKeys = { shortcuts: '⌘/', settings: '⌘,', trash: '⌘3' }
   const rowDot = <span className="corner-row-dot" aria-hidden="true" />
   return <DirectionProvider direction={dirOf(language())}>
@@ -122,19 +105,11 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
               }}
               finalFocus={destination.current ? false : undefined}>
               {cornerRows.map(id => {
-                const Icon = id === 'github' || id === 'discord' ? null : glyphs[id]
-                const icon = Icon ? <Icon size={15} aria-hidden="true" /> : <span className={'corner-mark ' + id} aria-hidden="true" />
-                if (id === 'settings' || id === 'trash' || id === 'shortcuts') {
-                  return <Menu.Item key={id} label={labels[id]} data-testid={id === 'settings' ? 'settings-open' : id === 'trash' ? 'nav-trash' : 'corner-shortcuts'}
-                    aria-current={section === '/' + id ? 'page' : undefined} onClick={() => { destination.current = id; setOpen(false) }}>
-                    {icon}<span>{labels[id]}</span><kbd>{keys(shortcutKeys[id])}</kbd>
-                  </Menu.Item>
-                }
-                const unreadNews = id === 'news' && unread
-                return <Menu.LinkItem key={id} closeOnClick label={labels[id]} href={cornerLinks[id]} target="_blank" rel="noopener noreferrer"
-                  aria-description={unreadNews ? t('New') : undefined} onClick={id === 'news' ? () => void rememberRelease() : undefined}>
-                  {icon}<span>{labels[id]}</span>{unreadNews && rowDot}
-                </Menu.LinkItem>
+                const Icon = glyphs[id]
+                return <Menu.Item key={id} label={labels[id]} data-testid={id === 'settings' ? 'settings-open' : id === 'trash' ? 'nav-trash' : 'corner-shortcuts'}
+                  aria-current={section === '/' + id ? 'page' : undefined} onClick={() => { destination.current = id; setOpen(false) }}>
+                  <Icon size={15} aria-hidden="true" /><span>{labels[id]}</span><kbd>{keys(shortcutKeys[id])}</kbd>
+                </Menu.Item>
               })}
               {showRestart && <Menu.Item closeOnClick={false} data-testid="update-restart" disabled={restart !== 'ready' || pending} onClick={() => void install()}>
                 <RotateCw size={15} aria-hidden="true" /><span>{updateVersion ? t('Restart to update · {version}', { version: updateVersion }) : t('Restart')}

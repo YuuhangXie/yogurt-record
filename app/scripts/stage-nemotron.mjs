@@ -27,12 +27,9 @@ export async function stageNemotron(bin = fileURLToPath(new URL('../resources/bi
     if (createHash('sha256').update(data).digest('hex') !== expected) throw new Error('Nemotron archive checksum mismatch')
     const archivePath = join(dir, archive)
     writeFileSync(archivePath, data)
-    // Windows Git installations can put GNU tar ahead of the system tar, and GNU tar cannot extract ZIP archives.
-    const result = process.platform === 'win32'
-      ? spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-          'Expand-Archive -LiteralPath $env:YOGURT_NEMOTRON_ARCHIVE -DestinationPath $env:YOGURT_NEMOTRON_TARGET -ErrorAction Stop'],
-        { stdio: 'inherit', env: { ...process.env, YOGURT_NEMOTRON_ARCHIVE: archivePath, YOGURT_NEMOTRON_TARGET: dir } })
-      : spawnSync('tar', ['-xf', archivePath, '-C', dir], { stdio: 'inherit' })
+    // Resolve the Windows system bsdtar explicitly. Git's GNU tar does not extract ZIP files.
+    const tar = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
+    const result = spawnSync(tar, ['-xf', archivePath, '-C', dir], { stdio: 'inherit' })
     if (result.status !== 0) throw result.error ?? new Error('Could not extract the Nemotron release')
     const source = join(dir, archive.replace(/\.(?:zip|tar\.gz)$/, ''))
     if (!existsSync(join(source, 'bin', name))) throw new Error('Missing Nemotron executable in release archive')

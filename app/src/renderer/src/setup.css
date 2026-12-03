@@ -567,5 +567,12 @@ button.settings-row:focus-visible { --arrow-offset:2px;background-color:var(--ro
 }
 .transcript-editor label { display: grid; gap: 4px; font-size: 13px; }
 .transcript-editor-field { display: grid; gap: 4px; }
+.speaker-groups { padding-inline: 16px; flex-shrink: 0; max-height: 50%; overflow-y: auto; }
+.speaker-groups summary { width: fit-content; cursor: pointer; list-style-position: inside; }
+.speaker-group-settings { display: grid; gap: 8px; padding-block: 8px; }
+.speaker-group-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+.speaker-group-row label { display: grid; gap: 4px; font-size: 13px; flex: 1; min-width: 120px; }
+.speaker-group-row input { width: 100%; }
+.speaker-group-row [role="alert"] { flex-basis: 100%; }
 .transcript-editor textarea { width: 100%; resize: vertical; }
 .transcript-line-edit { margin-inline-start: 4px; font-size: 11px; vertical-align: baseline; }

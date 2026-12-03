@@ -14,6 +14,7 @@ import { useLanguage } from '../i18n'
 import { transcriptRowKey, transcriptSpeaker, bubbles, clock, echoRuns, lineAt, recentRuns, stableKeys, turns, withLive, type LiveSaid } from '../../../shared/transcript'
 import { TranscriptFind } from './TranscriptFind'
 import { TranscriptEditor } from './TranscriptEditor'
+import { SpeakerGroups } from './SpeakerGroups'
 import { copyAsShown } from '../transcriptCopy'
 import { Player, type PlayerHandle } from './Player'
 import { attachPlayerVisibility } from '../playerVisibility'
@@ -183,8 +184,9 @@ const Row = memo(function Row({ line: l, focused, name, playing, playable, focus
  * The meeting's transcript: each turn carries who said it, following new lines
  * while it records; after the meeting a line plays from that moment, and the player sits at the bottom. The header searches it.
  */
-export function Transcript({ id, notice, processing=false, replacing=false, recording, inline = false, active = true, onClose, focus, toolbar }: {
+export function Transcript({ id, notice, processing=false, replacing=false, recording, inline = false, active = true, onClose, focus, toolbar, expectedSpeakerCount = null }: {
   id: string; notice?: TranscriptNotice; processing?:boolean; replacing?:boolean; recording: boolean; inline?: boolean; active?: boolean; toolbar?: HTMLElement | null; onClose?: () => void
+  expectedSpeakerCount?: number | null
   /** a line to show and mark (an answer's source): ms into the meeting; seq: each time it is asked for */
   focus?: { ms: number; match?: string; seq: number }
 }) {
@@ -413,6 +415,13 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
         <button type="button" className="ghost-btn" aria-pressed={editable} onClick={() => { setEditing(!editing); setEditId(undefined) }}>{editable ? t('Done editing') : t('Edit transcript')}</button>
         {editable && !editedLine && <span className="settings-description">{t('Choose a line to edit its text or speaker group.')}</span>}
       </div>}
+      {canEdit && <details className="speaker-groups">
+        <summary className="ghost-btn">{t('Speaker groups')}</summary>
+        <div className="speaker-group-settings">
+          <SpeakerGroups key={`${id}:${expectedSpeakerCount}`} id={id} expected={expectedSpeakerCount}
+            lines={savedLines.flatMap(line => line.id ? [{ ...line, id: line.id }] : [])} />
+        </div>
+      </details>}
       {editedLine && editedLine.id && <TranscriptEditor key={editedLine.id} line={{ ...editedLine, id: editedLine.id }} speakers={editorSpeakers}
         onSave={edit => window.yogurt.transcript.edit(id, edit)} onClose={() => setEditId(undefined)} />}
       <div className="transcript-scroll-wrap relative flex min-h-0 flex-1 flex-col">

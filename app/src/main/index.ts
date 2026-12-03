@@ -1,5 +1,5 @@
 import { nemotronBinary, nemotronModel, nemotronProcess } from './voices/nemotron'
-import type { TranscriptEdit, TranscriptEditResult } from '../shared/transcriptEdits'
+import { validSpeakerCount, type TranscriptEdit, type TranscriptEditResult } from '../shared/transcriptEdits'
 import { hookModelProviders } from './modelProviders/ipc'
 import { externalSummary } from './modelProviders/summary'
 import { externalTranscript } from './modelProviders/transcription'
@@ -798,7 +798,7 @@ app.whenReady().then(() => {
   ipcMain.handle('transcript:draft',(e,id:unknown)=>{
     if(e.sender!==win?.webContents||!isId(id)||!store.meeting(id)?.transcriptionAgain)return []
     const order=store.speakerOrder(id)
-    return store.transcriptionDraft(id).map((s,i)=>({...s,id:-i-1,speakerColor:speakerColor(s.track,s.speaker,order)}))
+    return (savedTranscriptions.preview(id) ?? store.transcriptionDraft(id)).map((s,i)=>({...s,id:-i-1,speakerColor:speakerColor(s.track,s.speaker,order)}))
   })
   ipcMain.handle('transcript:get', (_e, id: unknown, o: unknown) => {
     if (!isId(id)) return []
@@ -834,6 +834,14 @@ app.whenReady().then(() => {
       console.error('Could not save a transcript edit', error)
       return 'failed'
     }
+  })
+  ipcMain.handle('transcript:speaker-count', (event, id: unknown, count: unknown) => {
+    if (event.sender !== win?.webContents || !isId(id) || !validSpeakerCount(count)) return false
+    const meeting = store.meeting(id)
+    if (!meeting || meeting.trashedAt != null) return false
+    store.updateMeeting(id, { expectedSpeakerCount: count })
+    win?.webContents.send('meetings:changed')
+    return true
   })
   // each meeting's audio lives in its own folder; a crash keeps what was recorded up to the last 5 s flush
   hookCapture({ dirOf: (id) => join(userDataDir(), 'meetings', id), onStart: onMeetingStart, onStop: onMeetingStop, speech: (id) => speechLocaleFor(id),
@@ -990,7 +998,7 @@ app.whenReady().then(() => {
       if (options.external) {
         const provider = providerPreferences.external('transcription')
         if (!provider || !options.save) return false
-        const segments = await externalTranscript(id, tracks, provider, options.signal)
+        const segments = await externalTranscript(id, tracks, provider, options.signal, options.preview)
         options.signal?.throwIfAborted()
         options.save(segments)
         return true

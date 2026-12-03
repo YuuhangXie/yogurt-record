@@ -46,7 +46,9 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 2. **Transcribe.** Yogurt uses whisper.cpp and, on supported Macs, Apple SpeechAnalyzer.
 3. **Summarize and ask.** A local open-weight model runs through llama.cpp.
 
-In **Settings → Recording & Notes → Model providers**, you can separately choose a local model or an external API for transcription and summaries. External transcription uses a Qwen speech endpoint after recording. External summaries send the transcript and notes to a configured OpenAI-compatible endpoint. Your selection is saved across restarts. If a request fails, you can retry or switch providers in Settings. In the transcript, choose **Edit transcript** to correct a line, reassign it to a speaker, rename a group or merge two groups.
+In **Settings → Recording & Notes → Model providers**, you can choose a local model or an external API separately for transcription and summaries. External transcription uses a Qwen speech endpoint and shows results as they arrive. External summaries send the transcript and notes to your OpenAI-compatible endpoint. Your selection is saved across restarts.
+
+When uploading a recording, you can enter the expected speaker count. **Speaker groups** in the transcript shows the detected groups and lets you rename each one. **Edit transcript** lets you correct a line, reassign it to another group or merge two groups.
 
 <details><summary>Where your meetings, recordings, settings and models are stored</summary>
 

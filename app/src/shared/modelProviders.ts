@@ -9,7 +9,7 @@ export type ProviderPreference = {
 
 export type ProviderInput = Omit<ProviderPreference, 'hasKey'> & { apiKey?: string }
 export type ProviderPreferences = Record<ModelTask, ProviderPreference>
-export type ProviderResult = { ok: true } | { ok: false; error: 'invalid' | 'keychain' | 'authentication' | 'unreachable' | 'unsupported' }
+export type ProviderResult = { ok: true } | { ok: false; error: 'invalid' | 'keychain' | 'authentication' | 'unreachable' | 'unsupported' | 'test-sample' | 'test-no-speech' }
 
 export const MODEL_DEFAULTS = {
   transcription: { endpoint: '', model: 'qwen-audio-3.1-asr-flash' },

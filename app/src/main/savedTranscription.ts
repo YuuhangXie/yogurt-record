@@ -17,7 +17,8 @@ export function createSavedTranscriptions(d: {
   /** a recording's transcript is whole (new, or put in place of the old one): whether or not a summary follows */
   transcribed?: (id: string) => void
 }) {
-  let running: { id:string; abort:AbortController; stopped:boolean } | undefined
+  type Job = { id: string; abort: AbortController; stopped: boolean; preview?: Omit<Segment, 'id'>[] }
+  let running: Job | undefined
   let draining=false, quitting=false
   const set=(id:string,state:TranscriptionState)=>{if(d.store.meeting(id)){d.store.updateMeeting(id,{transcriptionState:state});d.changed(id)}}
   const stopped=(id:string)=>{if(d.store.meeting(id)?.transcriptionAgain){d.store.cancelTranscriptionReplacement(id);d.draft?.(id);d.changed(id)}else set(id,'stopped')}
@@ -35,7 +36,7 @@ export function createSavedTranscriptions(d: {
         if(d.live?.(id))continue
         if(d.recording()){set(id,'waiting-recording');continue}
         if(!d.ready()){set(id,'waiting-model');continue}
-        const job={id,abort:new AbortController(),stopped:false};running=job;set(id,'transcribing')
+        const job: Job={id,abort:new AbortController(),stopped:false};running=job;set(id,'transcribing')
         const external = d.external?.() === true
         const drafting = external || !!current.transcriptionAgain
         try {
@@ -57,7 +58,12 @@ export function createSavedTranscriptions(d: {
               d.draft?.(id)
             }
           } : undefined
-          const complete=await d.transcribe(id,tracks,{signal:job.abort.signal,fromMs,...(language?{language}:{}),...(external ? { external: true } : {}),save})
+          const preview: RecordedOptions['preview'] = external ? lines => {
+            if (job.abort.signal.aborted) return
+            job.preview = lines
+            d.draft?.(id)
+          } : undefined
+          const complete=await d.transcribe(id,tracks,{signal:job.abort.signal,fromMs,...(language?{language}:{}),...(external ? { external: true } : {}),save,preview})
           if(!d.store.meeting(id)||d.store.meeting(id)?.trashedAt!=null)continue
           if(job.abort.signal.aborted){if(job.stopped)stopped(id);else set(id,d.recording()?'waiting-recording':'queued');continue}
           if(!complete)throw new Error('Saved transcription incomplete')
@@ -84,7 +90,10 @@ export function createSavedTranscriptions(d: {
             }
           }
           if(!job.abort.signal.aborted)console.error('Saved transcription failed',id,error)
-        } finally { if(running===job)running=undefined }
+        } finally {
+          if(running===job)running=undefined
+          if(job.preview)d.draft?.(id)
+        }
       }
     } finally {draining=false;if(!quitting&&!d.recording()&&d.ready()&&d.store.untranscribedMeetings().some(m=>m.transcriptionState==='queued'))queueMicrotask(()=>void pump())}
   }
@@ -106,5 +115,6 @@ export function createSavedTranscriptions(d: {
     resume(){quitting=false;void pump()},
     pump,
     owns:(id:string)=>running?.id===id,
+    preview:(id:string)=>running?.id===id ? running.preview : undefined,
   }
 }

@@ -69,6 +69,35 @@ it('keeps Qwen speaker groups stable across windows when IDs change', async () =
   expect(send).toHaveBeenCalledTimes(2)
 })
 
+it('publishes Qwen SSE sentences before the stream finishes without duplicating the final transcript', async () => {
+  let finish: (() => void) | undefined
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const encode = (text: string) => new TextEncoder().encode(text)
+      const sentence = { sentence_id: 1, begin_time: 300, end_time: 1500, speaker_id: 1, sentence_end: true, text: '开始 review。' }
+      const first = `data: ${JSON.stringify({ output: { text: sentence.text, sentences: [sentence] } })}\r\n\r\n`
+      const bytes = encode(first)
+      controller.enqueue(bytes.slice(0, -3))
+      controller.enqueue(bytes.slice(-3))
+      finish = () => {
+        const second = { ...sentence, sentence_id: 2, speaker_id: 2, begin_time: 1550, end_time: 2200, text: '收到。' }
+        controller.enqueue(encode(`data: ${JSON.stringify({ output: { text: sentence.text + second.text, sentences: [sentence, second] } })}\n\n`))
+        controller.close()
+      }
+    },
+  })
+  const send = vi.fn<typeof fetch>().mockImplementation(async () => new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }))
+  vi.stubGlobal('fetch', send)
+  const preview = vi.fn()
+  const audio = (async function* () { yield new Float32Array(16_000 * 3).fill(0.02) })()
+  const work = externalTranscript('meeting', { them: audio }, model, undefined, preview)
+  try {
+    await vi.waitFor(() => expect(preview).toHaveBeenCalledWith([expect.objectContaining({ text: '开始 review。', speaker: 'Speaker 1' })]))
+  } finally { finish?.() }
+  await expect(work).resolves.toMatchObject([{ text: '开始 review。', speaker: 'Speaker 1' }, { text: '收到。', speaker: 'Speaker 2' }])
+  expect(send).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ headers: expect.objectContaining({ 'X-DashScope-SSE': 'enable' }) }))
+})
+
 it('hides remote speech leaking onto the microphone while retaining the original timed lines', async () => {
   const sampleRate = 16_000
   const callAudio = Float32Array.from({ length: 24 * sampleRate }, (_, i) =>

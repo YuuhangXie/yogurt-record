@@ -149,6 +149,7 @@ export type YogurtApi = {
     /** brings hidden lines back: the ones given, or all of the meeting's */
     restore(meetingId: string, ids?: number[]): Promise<void>
     edit(meetingId: string, edit: TranscriptEdit): Promise<TranscriptEditResult>
+    speakerCount(meetingId: string, count: number | null): Promise<boolean>
     /** each line as it is saved (a me line a couple of seconds after it was said); returns the way to stop listening */
     onSegment(cb: (s: Omit<Segment, 'id'>) => void): () => void
     /** the meeting's saved lines changed (names from the call after it, echo lines shown again): read them again with get */
@@ -256,7 +257,7 @@ export type YogurtApi = {
   audioUpload: {
     pick(): Promise<AudioUploadFile | null>
     inspect(token: string): Promise<number>
-    start(token: string, title: string, at: number): Promise<void>
+    start(token: string, title: string, at: number, speakerCount?: number | null): Promise<void>
     cancel(token: string): Promise<void>
     onStatus(cb: (token: string, status: AudioUploadStatus) => void): () => void
   }
