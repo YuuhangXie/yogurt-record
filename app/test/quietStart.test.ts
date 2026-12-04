@@ -66,7 +66,8 @@ describe('a Yogurt an AI app started (#147)', () => {
   })
   // #241: a Yogurt an AI app started quit itself while transcribing an uploaded recording, and its transcript was lost
   it('counts transcribing a saved recording as work in progress', () => {
-    const busy = /busyNow = \(\) => ([^\n]+)/.exec(readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8').split('busyNow = () => !!activeMeeting()\n')[1] ?? '')?.[1] ?? ''
+    // the last assignment, the one made once everything exists (any line ending: Windows checks out CRLF)
+    const busy = [...readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8').matchAll(/busyNow = \(\) => ([^\r\n]+)/g)].at(-1)?.[1] ?? ''
     expect(busy).toContain('transcribing()')
   })
   it('stays once the person opened it, and never quits a Yogurt they started', () => {
