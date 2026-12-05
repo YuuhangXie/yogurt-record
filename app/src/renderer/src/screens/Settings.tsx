@@ -151,7 +151,7 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
   }
   const recordingPill = () => {
     if (!prefs || general.busy('recording-pill-retry')) return
-    // only a Mac with its menu bar off keeps the pill: without it, no Yogurt entry point would remain
+    // only a Mac with its menu bar off keeps the pill: without it, nothing on screen would show the recording
     if (onMac() && !prefs.showInMenuBar) return
     const on = !prefs.showRecordingPill
     return general.save(async () => {

@@ -168,7 +168,30 @@ it.each(['win32', 'linux'])('lets the pill be turned off on %s: the window in th
   prefs.setRecordingPill(false)
   expect(loadSettings(file).showRecordingPill).toBe(false)
   expect(pillChanged).toHaveBeenCalledWith(false)
-  // only a Mac with its menu bar off still keeps the pill: without it, no Yogurt entry point would remain
+  // only a Mac with its menu bar off still keeps the pill: without it, nothing on screen would show the recording
   expect(visibilityOf({ showInMenuBar: false, showRecordingPill: false }, 'darwin').showRecordingPill).toBe(true)
   expect(visibilityOf({ showInMenuBar: false, showRecordingPill: false }, os).showRecordingPill).toBe(false)
+})
+
+// A Mac hides the pill only beside its menu bar icon; Windows and Linux with the tray on or off (closing the window
+// minimizes it to the taskbar when no tray shows). A backup's pill choice comes in through setRecordingPill, so a backup
+// made on any computer lands by the same rule.
+it.each([['darwin', false], ['win32', true], ['linux', true]] as const)('on %s, the pill can be hidden with the tray off: %s', (os, hidesWithTrayOff) => {
+  for (const tray of [true, false]) {
+    const dir = mkdtempSync(join(tmpdir(), 'recording-pill-rule-')); dirs.push(dir)
+    const file = join(dir, 'settings.json')
+    updateSettings(file, { showInMenuBar: tray ? undefined : false })
+    const pillChanged = vi.fn()
+    const prefs = hookPreferences({ ...hook(file, vi.fn(), vi.fn(), os), recordingPillChanged: pillChanged })
+    const hides = tray || hidesWithTrayOff
+    const pill = (on: boolean) => handlers.get('settings:recording-pill')!(null, on)
+    pill(false)
+    expect(handlers.get('settings:get')!().showRecordingPill).toBe(!hides)
+    expect(loadSettings(file).showRecordingPill).toBe(hides ? false : undefined)
+    pill(true)
+    expect(loadSettings(file).showRecordingPill).toBeUndefined()
+    prefs.setRecordingPill(false) // importing a backup made with the pill off
+    expect(handlers.get('settings:get')!().showRecordingPill).toBe(!hides)
+    expect(pillChanged.mock.calls).toEqual(hides ? [[false], [true], [false]] : [])
+  }
 })

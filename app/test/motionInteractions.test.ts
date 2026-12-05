@@ -377,6 +377,7 @@ it.each([
   ['win32', true, 'Appears while you record with Yogurt in the background.', undefined],
   ['win32', false, 'Appears while you record with Yogurt in the background.', undefined],
   ['linux', true, 'Appears while you record with Yogurt in the background.', undefined],
+  ['linux', false, 'Appears while you record with Yogurt in the background.', undefined],
 ])('describes the pill switch on %s with menu bar visibility %s', async (os, showInMenuBar, description, disabled) => {
   const { Settings } = await import('../src/renderer/src/screens/Settings')
   const settings = { get: async () => ({ showInMenuBar, showRecordingPill: true }) }
