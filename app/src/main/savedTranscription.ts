@@ -95,7 +95,11 @@ export function createSavedTranscriptions(d: {
           if(job.preview)d.draft?.(id)
         }
       }
-    } finally {draining=false;if(!quitting&&!d.recording()&&d.ready()&&d.store.untranscribedMeetings().some(m=>m.transcriptionState==='queued'))queueMicrotask(()=>void pump())}
+    } finally {
+      draining=false
+      // A live transcript resumes the queue when it closes. Reschedule only if a job can start now.
+      if(!quitting&&!d.recording()&&d.ready()&&d.store.untranscribedMeetings().some(m=>m.transcriptionState==='queued'&&!d.live?.(m.id)))queueMicrotask(()=>void pump())
+    }
   }
   return {
     async start(id:string,again=false) {
