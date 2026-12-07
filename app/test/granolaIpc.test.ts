@@ -129,7 +129,10 @@ it('matches a legacy compact document ID when importing the canonical UUID from 
   expect(ids.size).toBe(1)
 })
 
-it('continues from browser sign-in through discovery, an hourly limit and the saved rows after leaving onboarding', async () => {
+it('continues from browser sign-in through discovery, an hourly limit and the saved rows after leaving onboarding', async ({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  onTestFinished(() => { vi.useRealTimers() })
+  const retryAt = Date.now() + 50
   const connection = { clientId:'test-client', access:'fiction' }
   vi.mocked(connectGranola).mockResolvedValueOnce(connection)
   vi.mocked(safeStorage.decryptString).mockReturnValueOnce(JSON.stringify(connection))
@@ -140,7 +143,7 @@ it('continues from browser sign-in through discovery, an hourly limit and the sa
     options.notesOnly(true)
     return ['First','Second'].map((title, i) => ({ title, read: async () => {
       if (i) {
-        const pause = options.rateLimited!(Date.now() + 50)
+        const pause = options.rateLimited!(retryAt)
         signalWaiting()
         await pause
       }
@@ -149,8 +152,9 @@ it('continues from browser sign-in through discovery, an hourly limit and the sa
   })
   const done = call('connect', true)
   await waiting
-  expect(status()).toMatchObject({phase:'waiting', retryAt:expect.any(Number), result:{added:1,total:2},recent:[{title:'First'}]})
+  expect(status()).toMatchObject({phase:'waiting', retryAt, result:{added:1,total:2},recent:[{title:'First'}]})
   call('dismiss')
+  vi.setSystemTime(retryAt)
   await done
   expect(status()).toMatchObject({phase:'idle',retryAt:null,notice:expect.stringContaining('30 days'),result:{added:2},recent:[{title:'Second'},{title:'First'}]})
   expect(readFileSync(file,'utf8')).not.toContain('granolaResumeAt')
