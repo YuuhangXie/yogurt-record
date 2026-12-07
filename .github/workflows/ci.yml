@@ -153,13 +153,13 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: End-to-end tests
         shell: bash
-        # the specs tagged @everywhere (launch, and the Mac-only features hidden); windows are shown, hidden ones pause animation frames here
+        # Windows also runs the recording and provider checks tagged @windows. Hidden windows pause animation frames.
         env:
           YOGURT_BACKGROUND: '0'
         run: |
           cd app
           if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a pnpm exec playwright test --grep @everywhere
-          else pnpm exec playwright test --grep '@everywhere|saves the selected provider'
+          else pnpm exec playwright test --grep '@everywhere|@windows'
           fi
       # Windows: the real installer, clicked through page by page (custom install and models folders), then updated
       # over silently the way the app does it, then with the defaults (scripts/windows-installer-check.py)

@@ -218,6 +218,7 @@
   "Deleted meetings stay here for a while, so you can bring them back.": "已删除的会议会在这里保留一段时间，方便你恢复。",
   "Design review": "设计评审",
   "Download interrupted. Check your connection and try again.": "下载中断。请检查网络连接后重试。",
+  "Your network is blocking the download. Try another Wi-Fi, or turn off your VPN or proxy, then try again.": "你的网络阻止了下载。请换一个 Wi-Fi，或关闭 VPN 或代理，然后重试。",
   "Downloading the transcription model": "正在下载转录模型",
   "Earlier": "更早",
   "Edit": "编辑",

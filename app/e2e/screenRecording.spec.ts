@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 
-test('selects a window, saves a video beside the audio and plays it from the note', async () => {
+test('selects a window, saves a video beside the audio and plays it from the note', { tag: '@windows' }, async () => {
   test.skip(process.platform !== 'darwin' && process.platform !== 'win32', 'screen recording is offered on macOS and Windows')
   const profile = mkdtempSync(join(tmpdir(), 'yogurt-screen-recording-'))
   const app = await electron.launch({

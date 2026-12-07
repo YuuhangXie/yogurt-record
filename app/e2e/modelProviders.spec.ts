@@ -6,7 +6,7 @@ import { join } from 'node:path'
 
 const main = join(import.meta.dirname, '../out/main/index.js')
 
-test('unlocks call-time transcription for a configured external streaming model and starts with the microphone off', async () => {
+test('unlocks call-time transcription for a configured external streaming model and starts with the microphone off', { tag: '@windows' }, async () => {
   const profile = mkdtempSync(join(tmpdir(), 'yogurt-speech-timing-'))
   const app = await electron.launch({ args: ['--use-mock-keychain', main], env: { ...process.env, YOGURT_FAKE: '1', YOGURT_USER_DATA: profile } })
   try {
@@ -49,7 +49,7 @@ test('unlocks call-time transcription for a configured external streaming model 
   }
 })
 
-test('saves the selected provider across restarts and edits a saved transcript', async () => {
+test('saves the selected provider across restarts and edits a saved transcript', { tag: '@windows' }, async () => {
   const profile = mkdtempSync(join(tmpdir(), 'yogurt-providers-'))
   writeFileSync(join(profile, 'settings.json'), JSON.stringify({ welcomed: true }))
   const paths: string[] = []

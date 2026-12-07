@@ -151,6 +151,7 @@
   "Deleted meetings stay here for a while, so you can bring them back.": "삭제한 회의는 한동안 여기에 남아 있어서 되돌릴 수 있어요.",
   "Design review": "디자인 리뷰",
   "Download interrupted. Check your connection and try again.": "다운로드가 중단됐어요. 인터넷 연결을 확인하고 다시 시도해 주세요.",
+  "Your network is blocking the download. Try another Wi-Fi, or turn off your VPN or proxy, then try again.": "네트워크가 다운로드를 막고 있어요. 다른 Wi-Fi를 쓰거나 VPN이나 프록시를 끈 다음 다시 시도해 주세요.",
   "Downloading the transcription model": "전사 모델 다운로드 중",
   "Earlier": "이전",
   "Edit": "편집",

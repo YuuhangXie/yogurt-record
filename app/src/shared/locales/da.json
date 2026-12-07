@@ -154,6 +154,7 @@
   "Deleted meetings stay here for a while, so you can bring them back.": "Slettede møder bliver her et stykke tid, så du kan hente dem tilbage.",
   "Design review": "Designgennemgang",
   "Download interrupted. Check your connection and try again.": "Overførslen blev afbrudt. Tjek din forbindelse, og prøv igen.",
+  "Your network is blocking the download. Try another Wi-Fi, or turn off your VPN or proxy, then try again.": "Dit netværk blokerer overførslen. Prøv et andet Wi-Fi, eller slå din VPN eller proxy fra, og prøv igen.",
   "Downloading the transcription model": "Downloader transskriptionsmodellen",
   "Earlier": "Tidligere",
   "Edit": "Rediger",

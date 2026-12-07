@@ -154,6 +154,7 @@
   "Deleted meetings stay here for a while, so you can bring them back.": "Poistetut kokoukset pysyvät täällä jonkin aikaa, joten voit palauttaa ne.",
   "Design review": "Suunnittelukatselmus",
   "Download interrupted. Check your connection and try again.": "Lataus keskeytyi. Tarkista yhteys ja yritä uudelleen.",
+  "Your network is blocking the download. Try another Wi-Fi, or turn off your VPN or proxy, then try again.": "Verkkosi estää latauksen. Kokeile toista Wi-Fi-verkkoa tai poista VPN tai välityspalvelin käytöstä ja yritä uudelleen.",
   "Downloading the transcription model": "Ladataan litterointimallia",
   "Earlier": "Aiemmin",
   "Edit": "Muokkaa",

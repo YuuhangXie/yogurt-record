@@ -151,6 +151,7 @@
   "Deleted meetings stay here for a while, so you can bring them back.": "การประชุมที่ลบแล้วจะอยู่ที่นี่สักพัก คุณจึงกู้คืนได้",
   "Design review": "รีวิวงานออกแบบ",
   "Download interrupted. Check your connection and try again.": "การดาวน์โหลดหยุดชะงัก ตรวจการเชื่อมต่อแล้วลองอีกครั้ง",
+  "Your network is blocking the download. Try another Wi-Fi, or turn off your VPN or proxy, then try again.": "เครือข่ายของคุณบล็อกการดาวน์โหลด ลองใช้ Wi-Fi อื่น หรือปิด VPN หรือพร็อกซี แล้วลองอีกครั้ง",
   "Downloading the transcription model": "กำลังดาวน์โหลดโมเดลถอดเสียง",
   "Earlier": "ก่อนหน้านี้",
   "Edit": "แก้ไข",
