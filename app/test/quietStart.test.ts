@@ -69,6 +69,7 @@ describe('a Yogurt an AI app started (#147)', () => {
     // the last assignment, the one made once everything exists (any line ending: Windows checks out CRLF)
     const busy = [...readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8').matchAll(/busyNow = \(\) => ([^\r\n]+)/g)].at(-1)?.[1] ?? ''
     expect(busy).toContain('transcribing()')
+    expect(busy).toContain('savedTranscriptions.busy()')
   })
   it('stays once the person opened it, and never quits a Yogurt they started', () => {
     const opened = make('ai-app')

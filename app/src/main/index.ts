@@ -1021,8 +1021,6 @@ app.whenReady().then(() => {
     changed: () => { win?.webContents.send('meetings:changed'); void indexer.schedule() },
   })
   let finishing = false, discardUnsaved = false
-  // transcribing a saved recording (an upload, a meeting transcribed after the call) counts too: quitting lost it (#241)
-  busyNow = () => !!activeMeeting() || transcribing() || queue.busy() || setup.state.phase === 'checking' || setup.state.phase === 'downloading'
   const savedTranscriptions = createSavedTranscriptions({
     store, ready: () => usesExternal('transcription') || !!setup.installed()?.asr, recording: () => !!activeMeeting() || !!resumingId || finishing, live: transcriptOpen,
     tracks: async id => {
@@ -1079,6 +1077,8 @@ app.whenReady().then(() => {
     },
     summarize: id => { void voices.forSummary(id).then(() => notes.writeAgain(id)); conversations.refresh() },
   })
+  // Saved recordings can be transcribed locally or sent to the configured provider (#241).
+  busyNow = () => !!activeMeeting() || transcribing() || savedTranscriptions.busy() || queue.busy() || setup.state.phase === 'checking' || setup.state.phase === 'downloading'
   const uploads = hookAudioUploads({
     root: join(userDataDir(), 'meetings'), store, window: () => win, exiting: () => allowQuit,
     recording: () => !!activeMeeting() || !!resumingId || finishing,

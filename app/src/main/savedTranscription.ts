@@ -118,6 +118,7 @@ export function createSavedTranscriptions(d: {
     shutdown(){quitting=true;running?.abort.abort()},
     resume(){quitting=false;void pump()},
     pump,
+    busy:()=>!!running,
     owns:(id:string)=>running?.id===id,
     preview:(id:string)=>running?.id===id ? running.preview : undefined,
   }
