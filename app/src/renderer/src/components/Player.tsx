@@ -9,7 +9,7 @@ import { Swap } from './Swap'
 import { recordingDeletedToast } from './TrashToast'
 
 type Track = 'me' | 'them'
-export type PlayerHandle = { playFrom: (ms: number) => void }
+export type PlayerHandle = { playFrom: (ms: number, untilMs?: number) => void; stopPreview: () => void }
 const RATES = [1, 1.5, 2]
 /** a track further than this from the other is put back in step */
 const DRIFT_S = 0.08
@@ -35,7 +35,8 @@ function MeetingPlayer({ id, tracks, openTranscript, ref, onTime, onPlaying, onB
   /** tracks that could not be read: dropped, and the other plays on */
   const [broken, setBroken] = useState<Track[]>([])
   const restoring = useRef(new Set<Track>())
-  const pendingPlayFrom = useRef<number | undefined>(undefined)
+  const pendingPlayFrom = useRef<{ ms: number; untilMs?: number } | undefined>(undefined)
+  const previewEnd = useRef<number | undefined>(undefined)
   const shown = tracks.filter((tr) => !broken.includes(tr))
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)
@@ -81,13 +82,42 @@ function MeetingPlayer({ id, tracks, openTranscript, ref, onTime, onPlaying, onB
   }
   const pause = () => { for (const a of all()) a.pause() }
 
-  const playFrom = (ms: number) => {
-    if (all().some(a => a.readyState === 0)) { pendingPlayFrom.current = ms; return }
+  const playFrom = (ms: number, untilMs?: number) => {
+    if (all().some(a => a.readyState === 0)) { pendingPlayFrom.current = { ms, untilMs }; return }
     pendingPlayFrom.current = undefined
-    seek(Math.max(0, ms / 1000 - 1)); play()
+    previewEnd.current = untilMs === undefined ? undefined : untilMs / 1000
+    seek(Math.max(0, ms / 1000 - (untilMs === undefined ? 1 : 0)))
+    if (untilMs === undefined) play()
+    else for (const a of all()) if (a.currentTime < lenOf(a)) start(a)
   }
-  useImperativeHandle(ref, () => ({ playFrom }))
-  useEffect(() => { if (pendingPlayFrom.current !== undefined) playFrom(pendingPlayFrom.current) }, [broken])
+  const playPending = () => {
+    const pending = pendingPlayFrom.current
+    if (pending) playFrom(pending.ms, pending.untilMs)
+  }
+  const stopPreview = () => {
+    if (pendingPlayFrom.current?.untilMs !== undefined) pendingPlayFrom.current = undefined
+    if (previewEnd.current !== undefined) { previewEnd.current = undefined; pause() }
+  }
+  const finishPreview = (a: HTMLAudioElement) => {
+    const end = previewEnd.current
+    if (end === undefined || a.seeking || a.currentTime < end) return false
+    stopPreview()
+    seek(end)
+    return true
+  }
+  useImperativeHandle(ref, () => ({ playFrom, stopPreview }))
+  useEffect(playPending, [broken])
+  useEffect(() => {
+    if (!playing) return
+    let frame: number
+    const check = () => {
+      const a = lead()
+      if (a && finishPreview(a)) return
+      frame = requestAnimationFrame(check)
+    }
+    frame = requestAnimationFrame(check)
+    return () => cancelAnimationFrame(frame)
+  }, [playing, broken, tracks])
 
   useEffect(() => { for (const a of all()) a.playbackRate = rate }, [rate])
   useEffect(() => { setBroken([]); setPlaying(false); setTime(0); setDuration(0); touched.current = false }, [id])
@@ -102,6 +132,7 @@ function MeetingPlayer({ id, tracks, openTranscript, ref, onTime, onPlaying, onB
     // A queued timeupdate can still carry the old clock during a seek. The requested position owns the UI until
     // the media element has settled; otherwise a drag briefly sends the thumb and transcript backwards.
     if (a !== lead() || a.seeking) return
+    if (finishPreview(a)) return
     setTime(a.currentTime)
     if (touched.current) onTimeRef.current?.(a.currentTime * 1000)
     for (const b of all()) {
@@ -149,7 +180,7 @@ function MeetingPlayer({ id, tracks, openTranscript, ref, onTime, onPlaying, onB
               if (other) start(track)
             }
             setDuration(Math.max(0, ...all().map(lenOf)))
-            if (pendingPlayFrom.current !== undefined) playFrom(pendingPlayFrom.current)
+            playPending()
           }}
           onTimeUpdate={(e) => tick(e.currentTarget)}
           onPlay={changed} onPause={changed}
@@ -165,13 +196,13 @@ function MeetingPlayer({ id, tracks, openTranscript, ref, onTime, onPlaying, onB
         </div>
       </InlineError>}
       {shown.length > 0 && <div className="flex items-center gap-2">
-        <button data-testid="player-toggle" aria-label={playing ? t('Pause') : t('Play')} onClick={() => (playing ? pause() : play())}
+        <button data-testid="player-toggle" aria-label={playing ? t('Pause') : t('Play')} onClick={() => { previewEnd.current = undefined; playing ? pause() : play() }}
           className="player-btn flex size-[26px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-ink">
           <Swap show={playing ? 'pause' : 'play'} options={{ play: <Play size={13} fill="currentColor" strokeWidth={0} className="ms-0.5" />, pause: <Pause size={13} fill="currentColor" strokeWidth={0} /> }} />
         </button>
         <span className="w-9 shrink-0 text-end tabular-nums">{clock(time * 1000)}</span>
         <input data-testid="player-scrubber" type="range" min={0} max={duration || 0} step={0.1} value={Math.min(time, duration || 0)} aria-label={t('Position')}
-          onChange={(e) => seek(Number(e.target.value))} className="scrubber min-w-0 flex-1" style={{ ['--fill' as string]: `${fill}%` }} />
+          onChange={(e) => { previewEnd.current = undefined; seek(Number(e.target.value)) }} className="scrubber min-w-0 flex-1" style={{ ['--fill' as string]: `${fill}%` }} />
         <span className="w-9 shrink-0 tabular-nums">{clock(duration * 1000)}</span>
         <button data-testid="player-speed" aria-label={t('Playback speed {rate}', { rate: rateText })}
           onClick={() => setRate((r) => RATES[(RATES.indexOf(r) + 1) % RATES.length])}

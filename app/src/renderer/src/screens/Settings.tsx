@@ -24,7 +24,6 @@ import { MicMenu } from '../components/MicMenu'
 import { SettingsToggle } from '../components/SettingsToggle'
 import { VoiceModelStatus } from '../components/VoiceModelStatus'
 import { CalendarSettings } from '../components/CalendarSettings'
-import { PhoneSettings } from '../components/PhoneSettings'
 import { supportedKinds } from '../../../shared/platform'
 import { Swap, SwapText } from '../components/Swap'
 import { earlierStep, savingText, type Earlier } from '../autoExportProgress'
@@ -399,7 +398,6 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
           {window.yogurt.capabilities.calendar && <CalendarSettings connect={focus === 'calendar'} access={perms?.calendar} onAccessChanged={reload} />}
           <AiApps />
 
-          {onMac() && <PhoneSettings />}
         </>)}
         {page('storage', () => <>
           <div className="settings-group"><LoadingContent pending={!prefs} testId="settings-loading" onReady={() => setStorageReady(true)}>

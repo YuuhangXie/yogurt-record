@@ -28,6 +28,8 @@ const englishFallback = new Set([
   "The video recording could not be played.",
   "Watch recording",
   "Recording video",
+  "Subtitles",
+  "Configure a real-time model to transcribe while recording.",
   "Applies to every line in this speaker group.",
   "Rename or merge {speaker}",
   "I couldn’t find a matching passage. Try a specific keyword or select a meeting to search.",

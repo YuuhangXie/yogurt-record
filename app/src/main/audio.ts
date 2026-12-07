@@ -53,14 +53,14 @@ export function playbackFile(dir: string, track: string, exts: readonly AudioExt
  * Serves the saved audio and screen video of a meeting the store knows, from its own folder.
  * Range requests let the player seek.
  */
-export function createAudioHandler(p: { dirOf: (id: string) => string; known: (id: string) => boolean; ready: (id: string) => Promise<void>; exts: readonly AudioExt[] }) {
+export function createAudioHandler(p: { dirOf: (id: string) => string; known: (id: string) => boolean; ready: (id: string) => Promise<void>; exts: readonly AudioExt[]; screenFile?: (id: string) => Promise<string> }) {
   return async (req: Request): Promise<Response> => {
     let url: URL
     try { url = new URL(req.url) } catch { return notFound() }
     const id = url.hostname, track = url.pathname.slice(1)
     if (url.protocol !== `${AUDIO_SCHEME}:` || !UUID.test(id) || !(TRACKS as readonly string[]).includes(track) || !p.known(id)) return notFound()
     await p.ready(id)
-    const file = track === 'screen' ? join(p.dirOf(id), SCREEN_RECORDING) : playbackFile(p.dirOf(id), track, p.exts)
+    const file = track === 'screen' ? await (p.screenFile?.(id) ?? join(p.dirOf(id), SCREEN_RECORDING)) : playbackFile(p.dirOf(id), track, p.exts)
     if (!file) return notFound()
     let size: number
     try { size = statSync(file).size } catch { return notFound() }

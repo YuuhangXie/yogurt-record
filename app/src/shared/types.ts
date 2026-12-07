@@ -2,7 +2,6 @@ import type { ModelInventory, RemoveModelResult } from './models'
 import type { TranscriptEdit, TranscriptEditResult } from './transcriptEdits'
 export type TranscriptionTiming = 'live' | 'after-call' | 'manual'
 export type SummaryTiming = 'after-call' | 'manual'
-import type { CompanionStatus } from './companion'
 import type { MeterPacket } from './speechWave'
 import type { AudioUploadFile, AudioUploadStatus } from './audioUpload'
 import type { RendererError } from './rendererError'
@@ -28,7 +27,7 @@ export type DeleteRecordingResult = 'deleted' | 'missing' | 'recording' | 'not-t
 export type Theme = 'light' | 'dark' | 'system'
 export type AppVisibility = 'both' | 'menu-bar' | 'dock'
 /** The capture has stopped, but its final database state may still need an explicit retry. */
-export type MeetingView = Meeting & { stopSavePending?: true; paused?: true; liveExternalPreview?: true }
+export type MeetingView = Meeting & { stopSavePending?: true; paused?: true; liveExternalPreview?: true; recordingScreen?: true }
 export type FolderMeetingChoice = Pick<Meeting, 'id' | 'title' | 'startedAt'> & { inFolder: boolean }
 export type MeetingCard = StoredMeetingCard & { paused?: true }
 
@@ -43,8 +42,6 @@ export type YogurtApi = {
   capabilities: Capabilities
   /** test mode: stand-ins for models, audio and calendars */
   fake: boolean
-  /** whether to show iPhone pairing in Settings */
-  phone: boolean
   modelProviders: {
     get(): Promise<import('./modelProviders').ProviderPreferences>
     test(task: import('./modelProviders').ModelTask, input: import('./modelProviders').ProviderInput): Promise<import('./modelProviders').ProviderResult>
@@ -193,16 +190,6 @@ export type YogurtApi = {
     set(on: boolean): Promise<McpStatus>
     setChanges(on: boolean): Promise<McpStatus>
     onClients(fn: (clients: string[]) => void): () => void
-  }
-  /** Settings → iPhone: pairing the iPhone app with this computer over the local network; null when it isn't running */
-  companion: {
-    openNetworkSettings(): Promise<void>
-    status(): Promise<CompanionStatus | null>
-    /** ok: false when it couldn't (the status says why when it knows: keychain, listen) */
-    startPairing(): Promise<{ ok: boolean; status: CompanionStatus | null }>
-    cancelPairing(): Promise<CompanionStatus | null>
-    unpair(): Promise<CompanionStatus | null>
-    onStatus(fn: (s: CompanionStatus) => void): () => void
   }
   updates: {
     status(): Promise<UpdateStatus>

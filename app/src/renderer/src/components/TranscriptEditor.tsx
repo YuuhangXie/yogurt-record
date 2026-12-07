@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { t } from '../../../shared/i18n'
 import { transcriptSpeaker } from '../../../shared/transcript'
 import type { TranscriptEdit, TranscriptEditResult } from '../../../shared/transcriptEdits'
@@ -6,15 +6,17 @@ import type { Segment } from '../../../shared/types'
 
 const NEW = ':new'
 
-export function TranscriptEditor({ mode, line, speakers, onSave, onClose }: {
+export function TranscriptEditor({ mode, line, speakers, onPreview, onSave, onClose }: {
   mode: 'speaker' | 'line'
   line: Segment
   speakers: Array<string | null>
+  onPreview: (startMs: number, endMs: number) => void
   onSave: (edit: TranscriptEdit) => Promise<TranscriptEditResult>
   onClose: () => void
 }) {
   const speakerField = useId()
   const editingGroup = mode === 'speaker'
+  useEffect(() => { if (!editingGroup) onPreview(line.startMs, line.endMs) }, [editingGroup, line.id, line.startMs, line.endMs, onPreview])
   const [text, setText] = useState(line.text)
   const [choice, setChoice] = useState(editingGroup ? '' : line.speaker ?? '')
   const [name, setName] = useState(editingGroup ? line.speaker ?? '' : '')

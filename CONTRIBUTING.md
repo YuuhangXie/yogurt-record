@@ -4,6 +4,7 @@ Thanks for wanting to help. A few things make a pull request easy to say yes to.
 
 ## Before you start
 
+- This project disables FFSPEC, including its Git hooks and workflow artifacts.
 - **Bug fixes** are welcome any time.
 - **Features and support for other apps:** open an issue first. We keep Yogurt small on purpose, and we'd rather talk it over than turn down finished work.
 - To build and run Yogurt, see [Build and run locally](docs/building.md).

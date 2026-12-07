@@ -4,6 +4,7 @@ import { extname } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { Track } from '../capture'
 import type { Segment } from '../store'
+import { withoutTranscriptCopies } from '../../shared/transcriptCopies'
 import { ProviderError, type ExternalModel } from './preferences'
 
 const API = '/api/v1'
@@ -102,7 +103,7 @@ export async function longTranscript(id: string, model: ExternalModel, files: Pa
       const startMs = previousStart = Math.max(previousStart + 1, Math.round(begin_time))
       lines.push({ meetingId: id, track, startMs, endMs: Math.max(startMs + 1, Math.round(end_time)), text, speaker: track === 'me' ? 'me' : speaker_id == null ? null : speakers.get(speaker_id)! })
     }
-    fetched?.([...lines].sort((a, b) => a.startMs - b.startMs))
+    fetched?.(withoutTranscriptCopies([...lines].sort((a, b) => a.startMs - b.startMs)))
   }
-  return lines.sort((a, b) => a.startMs - b.startMs)
+  return withoutTranscriptCopies(lines.sort((a, b) => a.startMs - b.startMs))
 }

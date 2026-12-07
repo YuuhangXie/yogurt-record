@@ -4,6 +4,7 @@ import { EchoDetector } from '../asr/echoDetect'
 import type { Track } from '../capture'
 import type { Segment } from '../store'
 import { joinSaid } from '../../shared/said'
+import { withoutTranscriptCopies } from '../../shared/transcriptCopies'
 import { providerEvents } from './http'
 import { ProviderError, type ExternalModel } from './preferences'
 
@@ -229,7 +230,7 @@ export async function externalTranscript(id: string, tracks: Partial<Record<Trac
 
 function orderedLines(segments: Omit<Segment, 'id'>[]) {
   const last = { me: -1, them: -1 }
-  return [...segments].sort((a, b) => a.startMs - b.startMs).map(line => {
+  return withoutTranscriptCopies([...segments].sort((a, b) => a.startMs - b.startMs)).map(line => {
     // The transcript view identifies a line by track and start time, including overlapping voices.
     const startMs = Math.max(line.startMs, last[line.track] + 1)
     last[line.track] = startMs

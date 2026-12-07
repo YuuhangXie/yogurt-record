@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { Video } from './Icons'
 import { Modal } from './Modal'
+import { transcriptSpeaker } from '../../../shared/transcript'
 
 export function MeetingVideo({ id, finished }: { id: string; finished: boolean }) {
   const [status, setStatus] = useState<'recording' | 'saved' | null>(null)
@@ -32,8 +33,36 @@ export function MeetingVideo({ id, finished }: { id: string; finished: boolean }
 
 function VideoPlayback({ id, close }: { id: string; close: () => void }) {
   const video = useRef<HTMLVideoElement>(null)
+  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null)
+  const attach = useCallback((element: HTMLVideoElement | null) => { video.current = element; setVideoElement(element) }, [])
   const audio = useRef<HTMLAudioElement[]>([])
   const [error, setError] = useState(false)
+  const [hasCaptions, setHasCaptions] = useState(false)
+  const [captionsOn, setCaptionsOn] = useState(true)
+  const captions = useRef<TextTrack | null>(null)
+  useEffect(() => {
+    if (!videoElement) return
+    const track = captions.current ??= videoElement.addTextTrack('captions', t('Transcript'))
+    let active = true, version = 0
+    const refresh = async () => {
+      const requested = ++version
+      const lines = await window.yogurt.transcript.get(id)
+      if (!active || version !== requested) return
+      // Keep the user's on/off selection when a correction or a saved transcript arrives.
+      for (const cue of Array.from(track.cues ?? [])) track.removeCue(cue)
+      for (const line of lines) {
+        if (line.hidden || !line.text.trim() || line.endMs <= line.startMs) continue
+        const text = `${transcriptSpeaker(line)}：${line.text.trim()}`.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+        track.addCue(new VTTCue(line.startMs / 1000, line.endMs / 1000, text))
+      }
+      setHasCaptions(!!track.cues?.length)
+    }
+    const changed = (meetingId: string) => { if (meetingId === id) void refresh().catch(() => {}) }
+    const offNames = window.yogurt.transcript.onSpeakers(changed), offReplaced = window.yogurt.transcript.onReplaced(changed)
+    void refresh().catch(() => {})
+    return () => { active = false; offNames(); offReplaced() }
+  }, [id, videoElement])
+  useEffect(() => { if (captions.current) captions.current.mode = captionsOn ? 'showing' : 'hidden' }, [videoElement, captionsOn])
   const sync = (seek = false) => {
     const current = video.current
     if (!current) return
@@ -60,11 +89,14 @@ function VideoPlayback({ id, close }: { id: string; close: () => void }) {
     }
   }, [id])
   return <Modal title={t('Watch recording')} onCancel={close} testId="meeting-video-player">
-    <video controls playsInline preload="metadata" src={'yogurt-audio://' + id + '/screen'} ref={video}
+    <video controls playsInline preload="metadata" src={'yogurt-audio://' + id + '/screen'} ref={attach}
       onPlay={() => sync(true)} onPause={() => sync()} onSeeking={() => sync()} onSeeked={() => sync(true)}
       onVolumeChange={() => sync()} onRateChange={() => sync()} onTimeUpdate={() => sync()}
       onError={() => setError(true)} />
     {error && <p role="alert" className="settings-description text-danger">{t('The video recording could not be played.')}</p>}
-    <div className="modal-actions"><button type="button" className="workspace-button" onClick={close}>{t('Close')}</button></div>
+    <div className="modal-actions">
+      {hasCaptions && <button type="button" className="workspace-button" aria-pressed={captionsOn} onClick={() => setCaptionsOn(on => !on)}>{t('Subtitles')}</button>}
+      <button type="button" className="workspace-button" onClick={close}>{t('Close')}</button>
+    </div>
   </Modal>
 }

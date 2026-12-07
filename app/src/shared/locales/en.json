@@ -1,4 +1,6 @@
 {
+  "Configure a real-time model to transcribe while recording.": "Configure a real-time model to transcribe while recording.",
+  "Subtitles": "Subtitles",
   "Record": "Record",
   "Search meetings": "Search meetings",
   "Hide sidebar": "Hide sidebar",
@@ -338,9 +340,6 @@
   "You can transcribe this call when you are ready.": "You can transcribe this call when you are ready.",
   "You can generate a summary when you are ready.": "You can generate a summary when you are ready.",
   "Battery, live transcript": "Battery, live transcript",
-  "Yogurt needs Local Network access": "Yogurt needs Local Network access",
-  "Allow Yogurt in Local Network settings. If it isn’t listed, restart Yogurt.": "Allow Yogurt in Local Network settings. If it isn’t listed, restart Yogurt.",
-  "Open Privacy & Security settings": "Open Privacy & Security settings",
   "Helps you search across meetings.": "Helps you search across meetings.",
   "Files left by older or unfinished downloads.": "Files left by older or unfinished downloads.",
   "Unfinished downloads": "Unfinished downloads",

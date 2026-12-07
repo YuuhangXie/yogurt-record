@@ -227,6 +227,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
     return () => { on = false; off(); offMeeting() }
   }, [id, recording, processing])
   const player = useRef<PlayerHandle>(null)
+  const previewLine = useCallback((startMs: number, endMs: number) => player.current?.playFrom(startMs, endMs), [])
   const playable = !processing && tracks.length > 0
   const playbackDock = useRef<HTMLDivElement>(null)
   const [playbackInset, setPlaybackInset] = useState(0)
@@ -432,7 +433,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
         <Popover.Positioner side="top" align="start" sideOffset={6} collisionPadding={12} positionMethod="fixed" className="transcript-edit-positioner">
           <Popover.Popup className="menu-entry transcript-edit-popup" aria-label={mode === 'speaker' ? t('Speaker group') : t('Edit transcript')}>
             <TranscriptEditor key={payload} mode={mode === 'speaker' ? 'speaker' : 'line'} line={{ ...editedLine, id: editedLine.id }} speakers={editorSpeakers}
-              onSave={edit => window.yogurt.transcript.edit(id, edit)} onClose={() => editActions.current?.close()} />
+              onPreview={previewLine} onSave={edit => window.yogurt.transcript.edit(id, edit)} onClose={() => editActions.current?.close()} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>}
@@ -478,8 +479,8 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
                         <Fragment key={k}>{i > 0 && ' '}
                           <Row line={x} focused={k === focusedKey} name={who(x)}
                             playing={k === shownKey} playable={playable} focusable={k === tabKey} arrived={!x.previous&&live.current.has(k) ? (previewed(x) ? 'settle' : 'fade') : null} onPlay={onPlay} onFocusLine={setFocusKey} />
-                          {canEdit && x.id && x.id > 0 && <Popover.Trigger payload={`line:${x.id}`} className="ghost-btn transcript-line-edit"
-                            aria-label={t('Edit transcript line at {time}', { time: clock(x.startMs) })} title={t('Edit this line')}><Pencil size={10} aria-hidden="true" /></Popover.Trigger>}
+                          {canEdit && x.id && x.id > 0 && <span className="transcript-edit-anchor"><Popover.Trigger payload={`line:${x.id}`} className="ghost-btn transcript-line-edit"
+                            aria-label={t('Edit transcript line at {time}', { time: clock(x.startMs) })} title={t('Edit this line')}><Pencil size={10} aria-hidden="true" /></Popover.Trigger></span>}
                         </Fragment>
                       )
                     })}
@@ -509,5 +510,5 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
     </Surface>
     )
   }
-  return canEdit ? <Popover.Root<EditTarget> actionsRef={editActions}>{({ payload }) => render(payload)}</Popover.Root> : render()
+  return canEdit ? <Popover.Root<EditTarget> actionsRef={editActions} onOpenChange={open => { if (!open) player.current?.stopPreview() }}>{({ payload }) => render(payload)}</Popover.Root> : render()
 }

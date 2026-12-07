@@ -7,10 +7,11 @@ import { normalizedEmail } from '../shared/people'
 import { constants, existsSync } from 'node:fs'
 import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isId } from './ipcArgs'
 import { pack, unpack } from './zip'
+import { SCREEN_PLAYBACK } from '../shared/screenRecording'
 
 /**
  * A backup is one zip: manifest.json, a snapshot of yogurt.db and meetings/<id>/ with each meeting's recordings.
@@ -148,7 +149,7 @@ export function mergeBackup(into: DatabaseSync, from: DatabaseSync): { added: st
 }
 
 /** the live copy older versions kept for telling voices apart, and a file still being written: scratch, not a recording */
-const scratch = (name: string) => name.endsWith('.f32') || name.endsWith('.part')
+const scratch = (name: string) => name.endsWith('.f32') || name.endsWith('.part') || basename(name) === SCREEN_PLAYBACK
 // Cleanup cannot undo a committed export/import or replace the original failure.
 const cleanup = (dir: string) => rm(dir, { recursive: true, force: true }).catch((e) => console.warn('backup cleanup failed', dir, e))
 
