@@ -54,7 +54,7 @@ export function TranscriptEditor({ mode, line, speakers, onPreview, onSave, onCl
       </label>
       <p className="settings-description">{t('Applies to every line in this speaker group.')}</p>
     </> : <label>{t('Transcript text')}
-      <textarea className="settings-name-field" rows={3} required maxLength={20_000} value={text} onChange={event => setText(event.target.value)} disabled={busy} />
+      <textarea className="settings-name-field transcript-text-field" rows={5} required maxLength={20_000} value={text} onChange={event => setText(event.target.value)} disabled={busy} />
     </label>}
     {(!editingGroup || choices.length > 0) && <div className="transcript-editor-field">
       <label htmlFor={speakerField}>{editingGroup ? t('Merge into') : t('Speaker group')}</label>

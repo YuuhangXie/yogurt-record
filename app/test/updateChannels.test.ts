@@ -59,8 +59,31 @@ it('finds a stable release after a page of betas and distinguishes empty feeds f
   expect(request.mock.calls[1][0]).toContain('page=2')
   request.mockResolvedValueOnce(Response.json([release('0.5.0-beta.1')]))
   expect(await findReleaseInstaller(request, '0.4.0-beta.4', 'stable', asset, signal)).toEqual({ state: 'no-release' })
-  request.mockResolvedValueOnce(new Response(null, { status: 403 }))
-  await expect(findReleaseInstaller(request, '0.4.0-beta.4', 'stable', asset, signal)).rejects.toThrow('HTTP 403')
+  request.mockResolvedValueOnce(new Response(null, { status: 500 }))
+  await expect(findReleaseInstaller(request, '0.4.0-beta.4', 'stable', asset, signal)).rejects.toThrow('HTTP 500')
+})
+
+it('uses the public release pages when the API is rate limited and ignores a tag with no published installer', async () => {
+  const releases = 'https://github.com/YuuhangXie/yogurt-record/releases'
+  request.mockImplementation(async (url) => {
+    if (url.startsWith('https://api.github.com/')) return new Response(null, { status: 403 })
+    if (url === `${releases}/latest`) return Response.json({ tag_name: 'v0.4.0' })
+    if (url === `${releases}.atom`) return new Response(`<feed>
+      <entry><id>tag:github.com,2008:Repository/1/v0.6.0-beta.1</id></entry>
+      <entry><id>tag:github.com,2008:Repository/1/v0.5.0-beta.2</id></entry>
+    </feed>`)
+    if (url.includes('/v0.6.0-beta.1/')) return new Response(null, { status: 404 })
+    return new Response(null, { headers: { 'content-disposition': 'attachment; filename installer', 'content-length': '200' } })
+  })
+  const signal = new AbortController().signal
+  expect(await findReleaseInstaller(request, '0.4.0-beta.4', 'beta', asset, signal)).toEqual({
+    state: 'available', installer: { version: '0.5.0-beta.2', beta: true, url: `${releases}/download/v0.5.0-beta.2/${asset}` },
+  })
+  expect(await findReleaseInstaller(request, '0.4.0-beta.4', 'stable', asset, signal)).toMatchObject({
+    state: 'available', installer: { version: '0.4.0', beta: false },
+  })
+  expect(request.mock.calls.filter(([url]) => url.endsWith('.atom'))).toHaveLength(1)
+  expect(request).toHaveBeenCalledWith(`${releases}/download/v0.6.0-beta.1/${asset}`, expect.objectContaining({ method: 'HEAD' }))
 })
 
 it('persists the channel, drops stale beta results and allows manual checks with automatic checks off', async () => {

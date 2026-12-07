@@ -431,7 +431,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
       <TranscriptFind key={id} lines={lines} list={list} active={active} playbackInset={playbackInset} beforeScroll={() => visibility.current?.programmatic()} onFinding={find} toolbar={toolbar} controls={groupSettings} onClose={!inline ? onClose : undefined} />
       {editedLine?.id && <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={6} collisionPadding={12} positionMethod="fixed" className="transcript-edit-positioner">
-          <Popover.Popup className="menu-entry transcript-edit-popup" aria-label={mode === 'speaker' ? t('Speaker group') : t('Edit transcript')}>
+          <Popover.Popup className={`menu-entry transcript-edit-popup${mode === 'line' ? ' transcript-line-popup' : ''}`} aria-label={mode === 'speaker' ? t('Speaker group') : t('Edit transcript')}>
             <TranscriptEditor key={payload} mode={mode === 'speaker' ? 'speaker' : 'line'} line={{ ...editedLine, id: editedLine.id }} speakers={editorSpeakers}
               onPreview={previewLine} onSave={edit => window.yogurt.transcript.edit(id, edit)} onClose={() => editActions.current?.close()} />
           </Popover.Popup>
@@ -480,7 +480,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
                           <Row line={x} focused={k === focusedKey} name={who(x)}
                             playing={k === shownKey} playable={playable} focusable={k === tabKey} arrived={!x.previous&&live.current.has(k) ? (previewed(x) ? 'settle' : 'fade') : null} onPlay={onPlay} onFocusLine={setFocusKey} />
                           {canEdit && x.id && x.id > 0 && <span className="transcript-edit-anchor"><Popover.Trigger payload={`line:${x.id}`} className="ghost-btn transcript-line-edit"
-                            aria-label={t('Edit transcript line at {time}', { time: clock(x.startMs) })} title={t('Edit this line')}><Pencil size={10} aria-hidden="true" /></Popover.Trigger></span>}
+                            aria-label={t('Edit transcript line at {time}', { time: clock(x.startMs) })} title={t('Edit this line')}><Pencil size={15} aria-hidden="true" /></Popover.Trigger></span>}
                         </Fragment>
                       )
                     })}

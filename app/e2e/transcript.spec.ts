@@ -55,6 +55,9 @@ test('live, each turn says who: You on the mic, and the name the call app shows 
     // everyone seen in the call is at the meeting now, the person using Yogurt left out
     const id = (await page.evaluate(() => window.yogurt.nav.current())).slice('/note/'.length)
     await expect.poll(async () => (await page.evaluate((i) => window.yogurt.meetings.get(i), id))?.attendees.map((a) => a.name)).toEqual(['Ann Lee', 'Bo Park', 'Cy Dao'])
+    await page.evaluate(() => window.yogurt.settings.setLanguage('zh-CN'))
+    await expect(whoOf(page, 'Can we go over the launch plan')).toHaveText('我')
+    await expect(whoOf(page, 'The site goes live on Tuesday')).toHaveText('Ann Lee')
   } finally { await app.close() }
 })
 
