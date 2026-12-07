@@ -566,8 +566,6 @@
   "{done} of {total} GB": "{done} av {total} GB",
   "{progress} · about {minutes} min left": "{progress} · omtrent {minutes} min igjen",
   "Updates": "Oppdateringer",
-  "Update Yogurt automatically": "Oppdater Yogurt automatisk",
-  "New versions download in the background and install when you quit.": "Nye versjoner lastes ned i bakgrunnen og installeres når du avslutter.",
   "Version {version}": "Versjon {version}",
   "Up to date": "Oppdatert",
   "Checking for updates…": "Ser etter oppdateringer …",

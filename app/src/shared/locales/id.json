@@ -536,8 +536,6 @@
   "{done} of {total} GB": "{done} dari {total} GB",
   "{progress} · about {minutes} min left": "{progress} · sekitar {minutes} mnt lagi",
   "Updates": "Pembaruan",
-  "Update Yogurt automatically": "Perbarui Yogurt secara otomatis",
-  "New versions download in the background and install when you quit.": "Versi baru diunduh di latar belakang dan dipasang saat Anda keluar.",
   "Version {version}": "Versi {version}",
   "Up to date": "Sudah terbaru",
   "Checking for updates…": "Memeriksa pembaruan…",

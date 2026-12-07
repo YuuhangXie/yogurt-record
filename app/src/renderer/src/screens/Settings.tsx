@@ -10,7 +10,7 @@ import { retryToast, toasts } from '../components/TrashToast'
 import { LoadingContent } from '../components/LoadingContent'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Check, ChevronDown, Copy, Download, FileText, Folder, Lock, Upload } from '../components/Icons'
-import type { AppVisibility, AutoExportState, McpStatus, PermissionKind, PermissionStatus, SetupState, Theme, UpdateStatus } from '../../../shared/types'
+import type { AppVisibility, AutoExportState, McpStatus, PermissionKind, PermissionStatus, SetupState, Theme, UpdateChannel, UpdateStatus } from '../../../shared/types'
 import { notesDownloadText, notesUpgradeSize } from '../notesSetup'
 import { PermissionRow } from '../components/PermissionRow'
 import { LOCALES, t } from '../../../shared/i18n'
@@ -732,45 +732,73 @@ function AiApps() {
   )
 }
 
-/** the version, and in a build that updates itself: the switch, what it's doing, Check now, and Restart Yogurt once a new version is ready */
 function Updates() {
   const [status, setStatus] = useState<UpdateStatus>()
   const [blocked, setBlocked] = useState(false)
+  const [downloadFailed, setDownloadFailed] = useState(false)
   useEffect(() => {
-    void window.yogurt.updates.status().then(setStatus)
-    return window.yogurt.updates.onStatus(setStatus)
+    let active = true, received = false
+    const off = window.yogurt.updates.onStatus(next => { received = true; setStatus(next) })
+    void window.yogurt.updates.status().then(next => { if (active && !received) setStatus(next) })
+    return () => { active = false; off() }
   }, [])
   const change = useSettingSave('updates-save-retry', useCallback(() => { void window.yogurt.updates.status().then(setStatus) }, []))
   const toggle = () => status && change.save(async () => { setStatus(await window.yogurt.updates.set(!status.on)) })
+  const choose = (channel: UpdateChannel) => {
+    setDownloadFailed(false)
+    void change.save(async () => { setStatus(await window.yogurt.updates.setChannel(channel)) })
+  }
   const restart = () => void window.yogurt.updates.restart().then((ok) => setBlocked(!ok))
+  const download = () => void window.yogurt.updates.download().then(ok => setDownloadFailed(!ok), () => setDownloadFailed(true))
   const said = status?.available ? {
     idle: '', latest: t('Up to date'), checking: t('Checking for updates…'), error: t("Couldn't check for updates."),
+    'no-release': t('No releases in this channel yet.'),
+    available: t('Version {version} is available', { version: status.next ?? '' }),
     downloading: t('Downloading version {version}…', { version: status.next ?? '' }), ready: t('Yogurt {version} is ready', { version: status.next ?? '' }),
   }[status.state] : ''
   return (
     <>
       <h2 className="settings-section-heading">{t('Updates')}</h2>
       <LoadingContent pending={!status} testId="updates-loading"><div data-testid="updates" className="settings-group">
-        {status?.available &&
+        {status?.available && <>
           <div className="settings-row">
             <div className="settings-row-copy">
-              <p className="settings-label">{t('Update Yogurt automatically')}</p>
-              <p className="settings-description">{t('New versions download in the background and install when you quit.')}</p>
+              <label htmlFor="settings-update-channel" className="settings-label">{t('Update channel')}</label>
+              <p id="settings-update-channel-description" className="settings-description">{t('Beta includes new stable and beta releases.')}</p>
             </div>
-            <SettingsToggle data-testid="updates-toggle" role="switch" aria-checked={status.on} aria-label={t('Update Yogurt automatically')} onClick={toggle} className="settings-toggle">
+            <span className="settings-select-wrap">
+              <select id="settings-update-channel" data-testid="updates-channel" className="settings-select"
+                aria-describedby="settings-update-channel-description" value={status.channel}
+                disabled={change.busy('updates-save-retry')} onChange={e => choose(e.target.value as UpdateChannel)}>
+                <option value="stable">{t('Stable releases')}</option>
+                <option value="beta">{t('Beta releases')}</option>
+              </select>
+              <ChevronDown size={14} aria-hidden="true" />
+            </span>
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <p className="settings-label">{t('Check for updates automatically')}</p>
+            </div>
+            <SettingsToggle data-testid="updates-toggle" role="switch" aria-checked={status.on} aria-label={t('Check for updates automatically')} disabled={change.busy('updates-save-retry')} onClick={toggle} className="settings-toggle">
               <span className="settings-toggle-knob" />
             </SettingsToggle>
-          </div>}
+          </div>
+        </>}
 
         <div className="settings-row">
           <div className="settings-row-copy" aria-live="polite">
             <p data-testid="updates-version" className="settings-label">{t('Version {version}', { version: status?.version ?? '' })}</p>
             {said && <p data-testid="updates-state" data-state={status?.state} className="settings-description">{said}</p>}
+            {status?.state === 'available' && <p className="settings-description">{t('Open the installer when the download finishes.')}</p>}
+            {status?.state === 'available' && downloadFailed && <p className="settings-description" role="alert">{t("Couldn't open the download. Try again.")}</p>}
             {blocked && <p className="settings-description">{t('You can restart once the recording stops.')}</p>}
           </div>
           {status?.state === 'ready' &&
             <button data-settings-item data-testid="updates-restart" onClick={restart} className="workspace-button settings-action primary">{t('Restart Yogurt')}</button>}
-          {status?.available && status.on && (status.state === 'idle' || status.state === 'latest' || status.state === 'error') &&
+          {status?.state === 'available' &&
+            <button data-settings-item data-testid="updates-download" onClick={download} className="workspace-button settings-action primary">{t('Download update')}</button>}
+          {status?.available && (status.state === 'idle' || status.state === 'latest' || status.state === 'no-release' || status.state === 'error') &&
             <button data-settings-item data-testid="updates-check" onClick={() => void window.yogurt.updates.check()} className="workspace-button settings-action">{status.state === 'error' ? t('Try again') : t('Check now')}</button>}
         </div>
       </div></LoadingContent>

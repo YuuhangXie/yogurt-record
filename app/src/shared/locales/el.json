@@ -566,8 +566,6 @@
   "{done} of {total} GB": "{done} από {total} GB",
   "{progress} · about {minutes} min left": "{progress} · απομένουν περίπου {minutes} λεπ.",
   "Updates": "Ενημερώσεις",
-  "Update Yogurt automatically": "Αυτόματη ενημέρωση του Yogurt",
-  "New versions download in the background and install when you quit.": "Οι νέες εκδόσεις λαμβάνονται στο παρασκήνιο και εγκαθίστανται όταν κλείνεις την εφαρμογή.",
   "Version {version}": "Έκδοση {version}",
   "Up to date": "Ενημερωμένο",
   "Checking for updates…": "Έλεγχος για ενημερώσεις…",

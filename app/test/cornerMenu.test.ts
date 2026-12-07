@@ -6,7 +6,7 @@ import { cornerRows, restartState } from '../src/renderer/src/components/cornerM
 import type { UpdateStatus } from '../src/shared/types'
 
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(), useState: vi.fn(), useRef: vi.fn(), useEffect: vi.fn() }))
-const ready: UpdateStatus = { version: '0.3.9', next: '0.3.10', state: 'ready', available: true, on: true }
+const ready: UpdateStatus = { version: '0.3.9', next: '0.3.10', state: 'ready', available: true, on: true, channel: 'stable' }
 const off = vi.fn(), restart = vi.fn(), go = vi.fn(), shortcuts = vi.fn()
 let notify: (s: UpdateStatus) => void, initial: (s: UpdateStatus) => void
 let values: unknown[], cursor: number, tree: ReactNode

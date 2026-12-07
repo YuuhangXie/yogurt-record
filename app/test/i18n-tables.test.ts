@@ -6,8 +6,18 @@ import { LOCALES, type Entry } from '../src/shared/i18n'
 import { i18nKeys } from '../scripts/i18n-keys.mjs'
 
 const keys: string[] = i18nKeys()
-// This build's meeting model settings and transcript editor ship in English and Chinese.
+// Yogurt Record's model settings, transcript editor and update channels ship in English and Chinese.
 const englishFallback = new Set([
+  "Beta includes new stable and beta releases.",
+  "Beta releases",
+  "Check for updates automatically",
+  "Couldn't open the download. Try again.",
+  "Download update",
+  "No releases in this channel yet.",
+  "Open the installer when the download finishes.",
+  "Stable releases",
+  "Update channel",
+  "Version {version} is available",
   "Audio is sent to your Qwen endpoint when the selected transcription mode runs.",
   "Short-file transcription",
   "Real-time transcription",

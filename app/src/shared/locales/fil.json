@@ -566,8 +566,6 @@
   "{done} of {total} GB": "{done} sa {total} GB",
   "{progress} · about {minutes} min left": "{progress} · mga {minutes} min na lang",
   "Updates": "Mga update",
-  "Update Yogurt automatically": "Awtomatikong i-update ang Yogurt",
-  "New versions download in the background and install when you quit.": "Dina-download sa background ang mga bagong bersyon at ini-install kapag nag-quit ka.",
   "Version {version}": "Bersyon {version}",
   "Up to date": "Updated na",
   "Checking for updates…": "Naghahanap ng mga update…",

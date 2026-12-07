@@ -536,8 +536,6 @@
   "{done} of {total} GB": "{total} GB中{done} GB",
   "{progress} · about {minutes} min left": "{progress} · 残り約{minutes}分",
   "Updates": "アップデート",
-  "Update Yogurt automatically": "Yogurt を自動でアップデート",
-  "New versions download in the background and install when you quit.": "新しいバージョンはバックグラウンドでダウンロードされ、終了時にインストールされます。",
   "Version {version}": "バージョン {version}",
   "Up to date": "最新です",
   "Checking for updates…": "アップデートを確認中…",

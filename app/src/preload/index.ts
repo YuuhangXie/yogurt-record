@@ -272,7 +272,9 @@ const api: YogurtApi = {
   updates: {
     status: () => ipcRenderer.invoke('updates:status'),
     set: (on) => ipcRenderer.invoke('updates:set', on),
+    setChannel: (channel) => ipcRenderer.invoke('updates:set-channel', channel),
     check: () => ipcRenderer.invoke('updates:check'),
+    download: () => ipcRenderer.invoke('updates:download'),
     restart: () => ipcRenderer.invoke('updates:restart'),
     later: () => ipcRenderer.invoke('updates:later'),
     onStatus: (fn) => { const f = (_e: unknown, s: UpdateStatus) => fn(s); ipcRenderer.on('updates:status', f); return () => { ipcRenderer.off('updates:status', f) } },

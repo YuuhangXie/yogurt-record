@@ -47,6 +47,7 @@ jobs:
     uses: ./.github/workflows/preview.yml
     with:
       ref: ${{ github.sha }}
+      published_build: true
       release: ${{ needs.version.outputs.beta == 'false' }}
       notarize_mac: ${{ needs.version.outputs.notarize_mac == 'true' }}
     secrets:

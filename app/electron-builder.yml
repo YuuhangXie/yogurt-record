@@ -1,16 +1,14 @@
 appId: so.yogurt.app
 productName: Yogurt Record
 copyright: Copyright © 2026 Frigade
-# Release drafts use stable asset names. The repository requires login to download.
+# Signed releases serve updater metadata from the public repository.
 publish:
   provider: github
   owner: YuuhangXie
   repo: yogurt-record
-  private: true
   releaseType: release
 extraMetadata:
   name: yogurt
-  yogurtPrivateRelease: true
 directories:
   # dist/ only: with another output folder electron-builder packs the whole project
   output: dist

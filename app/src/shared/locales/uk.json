@@ -586,8 +586,6 @@
   "{done} of {total} GB": "{done} із {total} ГБ",
   "{progress} · about {minutes} min left": "{progress} · залишилося близько {minutes} хв",
   "Updates": "Оновлення",
-  "Update Yogurt automatically": "Оновлювати Yogurt автоматично",
-  "New versions download in the background and install when you quit.": "Нові версії завантажуються у фоні й встановлюються, коли ви виходите.",
   "Version {version}": "Версія {version}",
   "Up to date": "Остання версія",
   "Checking for updates…": "Пошук оновлень…",

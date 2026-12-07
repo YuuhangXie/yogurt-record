@@ -536,8 +536,6 @@
   "{done} of {total} GB": "{done} จาก {total} GB",
   "{progress} · about {minutes} min left": "{progress} · เหลือประมาณ {minutes} นาที",
   "Updates": "อัปเดต",
-  "Update Yogurt automatically": "อัปเดต Yogurt อัตโนมัติ",
-  "New versions download in the background and install when you quit.": "เวอร์ชันใหม่จะดาวน์โหลดในเบื้องหลังและติดตั้งเมื่อคุณออกจากแอป",
   "Version {version}": "เวอร์ชัน {version}",
   "Up to date": "เป็นเวอร์ชันล่าสุด",
   "Checking for updates…": "กำลังตรวจหาอัปเดต…",
