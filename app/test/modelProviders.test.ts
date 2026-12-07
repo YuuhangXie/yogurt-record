@@ -2,12 +2,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { modelPreferences } from '../src/main/modelProviders/preferences'
+import { modelPreferences, ProviderError } from '../src/main/modelProviders/preferences'
 import { externalSummary } from '../src/main/modelProviders/summary'
 import { externalTranscript } from '../src/main/modelProviders/transcription'
 import { createSavedTranscriptions } from '../src/main/savedTranscription'
 import { transcriptionTimingSetting, loadSettings } from '../src/main/settings'
 import { openStore } from '../src/main/store'
+import { withoutTranscriptCopies } from '../src/shared/transcriptCopies'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -49,6 +50,24 @@ it('uses the chosen summary endpoint and propagates an API failure', async () =>
   send.mockImplementation(async () => new Response(null, { status: 401 }))
   await expect(summary.chat('请重试。', onToken)).rejects.toMatchObject({ reason: 'authentication' })
   expect(onToken).toHaveBeenCalledTimes(1)
+})
+
+it('does not repeatedly prompt for a denied keychain read and allows an explicit test to retry', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yogurt-keychain-'))
+  try {
+    const file = join(dir, 'settings.json')
+    const secrets = { seal: () => 'sealed-test-value', open: vi.fn(() => { throw new ProviderError('keychain') }) }
+    modelPreferences(file, secrets).save('transcription', { ...model, mode: 'external' })
+    const prefs = modelPreferences(file, secrets)
+    const input = { mode: 'external' as const, endpoint, model: model.model }
+    prefs.save('transcription', input)
+    expect(secrets.open).not.toHaveBeenCalled()
+    expect(() => prefs.external('transcription')).toThrow()
+    expect(() => prefs.external('transcription')).toThrow()
+    expect(secrets.open).toHaveBeenCalledTimes(1)
+    expect(() => prefs.candidate('transcription', input)).toThrow()
+    expect(secrets.open).toHaveBeenCalledTimes(2)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 it('keeps Qwen speaker groups stable across windows when IDs change', async () => {
@@ -120,7 +139,7 @@ it('publishes Qwen SSE sentences before the stream finishes without duplicating 
       controller.enqueue(bytes.slice(-3))
       finish = () => {
         const second = { ...sentence, sentence_id: 2, speaker_id: 2, begin_time: 1550, end_time: 2200, text: '收到。' }
-        controller.enqueue(encode(`data: ${JSON.stringify({ output: { text: sentence.text + second.text, sentences: [sentence, second] } })}\n\n`))
+        controller.enqueue(encode(`data: ${JSON.stringify({ output: { text: sentence.text + second.text, sentences: [sentence, { ...sentence, sentence_id: 7 }, second] } })}\n\n`))
         controller.close()
       }
     },
@@ -135,6 +154,13 @@ it('publishes Qwen SSE sentences before the stream finishes without duplicating 
   } finally { finish?.() }
   await expect(work).resolves.toMatchObject([{ text: '开始 review。', speaker: 'Speaker 1' }, { text: '收到。', speaker: 'Speaker 2' }])
   expect(send).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ headers: expect.objectContaining({ 'X-DashScope-SSE': 'enable' }) }))
+})
+
+it('omits old API copies without suppressing another speaker or a later repetition', () => {
+  const first = { track: 'me', speaker: 'me', startMs: 100, endMs: 1500, text: '通过 API 检查状态。' }
+  const anotherTrack = { ...first, track: 'them', speaker: 'Speaker 1' }
+  const later = { ...first, startMs: 1700, endMs: 2700 }
+  expect(withoutTranscriptCopies([first, { ...first, startMs: 109 }, anotherTrack, later])).toEqual([first, anotherTrack, later])
 })
 
 it('hides remote speech leaking onto the microphone while retaining the original timed lines', async () => {

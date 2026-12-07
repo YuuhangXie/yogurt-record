@@ -4,6 +4,7 @@ import { onMeetingStop } from '../meeting'
 import type { Segment } from '../store'
 import { openRealtime } from './realtime'
 import { ProviderError, type ExternalModel } from './preferences'
+import { withoutTranscriptCopies } from '../../shared/transcriptCopies'
 
 type Preview = Omit<Segment, 'id'>
 type Channel = { stream: ReturnType<typeof openRealtime>; end: number }
@@ -67,5 +68,5 @@ export function hookExternalLive(modelForRecording: () => ExternalModel | undefi
       channel.end = at + samples.length / 16
     })
   })
-  return (id: string) => current?.id === id ? [...current.lines.values()].sort((a, b) => a.startMs - b.startMs) : undefined
+  return (id: string) => current?.id === id ? withoutTranscriptCopies([...current.lines.values()].sort((a, b) => a.startMs - b.startMs)) : undefined
 }

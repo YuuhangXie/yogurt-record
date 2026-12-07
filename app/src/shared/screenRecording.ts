@@ -1,4 +1,5 @@
 export const SCREEN_RECORDING = 'screen.webm'
+export const SCREEN_PLAYBACK = 'screen.seekable.webm'
 export const SCREEN_PARTIAL = 'screen.webm.part'
 export const SCREEN_FRAMES = 'screen-frames'
 

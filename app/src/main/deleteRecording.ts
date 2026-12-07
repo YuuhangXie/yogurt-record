@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { Store } from './store'
 import { isId } from './ipcArgs'
 import type { DeleteRecordingResult } from '../shared/types'
-import { SCREEN_FRAMES, SCREEN_PARTIAL, SCREEN_RECORDING } from '../shared/screenRecording'
+import { SCREEN_FRAMES, SCREEN_PARTIAL, SCREEN_PLAYBACK, SCREEN_RECORDING } from '../shared/screenRecording'
 
 /** Remove the recording media and keep the meeting and its notes. */
 export async function deleteRecording(id: string, p: {
@@ -47,7 +47,7 @@ export async function deleteRecording(id: string, p: {
     rmSync(join(dir, SCREEN_FRAMES), { recursive: true, force: true })
     // Unlink synchronously so a resumed recording cannot start between the guard and deletion.
     // and what was worked out from the audio for telling its voices apart (voices/precompute.ts)
-    for (const f of files) if (/^(me|them)(\.joined|-clean)?\.(m4a|ogg|wav|f32)(\.joined|\.tmp|\.part)?$/.test(f) || [SCREEN_RECORDING, SCREEN_PARTIAL, 'voices.cache'].includes(f)) unlinkSync(join(dir, f))
+    for (const f of files) if (/^(me|them)(\.joined|-clean)?\.(m4a|ogg|wav|f32)(\.joined|\.tmp|\.part)?$/.test(f) || [SCREEN_RECORDING, SCREEN_PARTIAL, SCREEN_PLAYBACK, SCREEN_PLAYBACK + '.part', 'voices.cache'].includes(f)) unlinkSync(join(dir, f))
     try { p.removed(id) } catch (e) { console.warn('recording deleted; window refresh failed', id, e) }
     return 'deleted'
   } catch (e) {

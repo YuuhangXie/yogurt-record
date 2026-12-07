@@ -7,7 +7,6 @@ import { ProviderError } from './modelProviders/preferences'
 import { externalSummary } from './modelProviders/summary'
 import { externalTranscript } from './modelProviders/transcription'
 import { createModelStorage, modelsInUse } from './models'
-import { importPhoneRecording } from './companion/phoneImport'
 import { loadWindowState, placeWindow, saveWindowState } from './windowState'
 import { trustSystemCertificates } from './systemCerts'
 import { createSavedTranscriptions } from './savedTranscription'
@@ -119,11 +118,6 @@ import { hookScreenRecording } from './screenRecording'
 import { screenText } from './screenText'
 import { helperDecode, wavDecode } from './asr/backfill'
 import { finishQuit, hookUpdates, updatesDisabledByBuild, updatesOn } from './updates'
-import { companionDeviceName } from './companion/deviceName'
-import { createCompanion, type Companion } from './companion'
-import { askSources } from './companion/handlers'
-import { hookCompanion } from './companion/ipc'
-import { companionWanted } from './companion/gate'
 import { copyFile, mkdir, rename } from 'node:fs/promises'
 import type { NoteSaveResult, StartResult } from '../shared/types'
 
@@ -156,8 +150,6 @@ const primary = !x11 && app.requestSingleInstanceLock()
 if (x11) { stripAppImageEnv(); app.relaunch(x11); app.exit(0) }
 else if (!primary) app.quit()
 let win: BrowserWindow | undefined
-/** the iPhone companion once it has started (Settings → iPhone pairs and unpairs through it) */
-let companion: Companion | undefined
 let allowQuit = false
 let presentMain = (_foreground = false) => {}
 let updateMainMenu = () => {}
@@ -1223,7 +1215,8 @@ app.whenReady().then(() => {
   // a meeting's two tracks, once recording has finished them (fake mode writes wav stand-ins)
   const audioKinds: AudioExt[] = isFake() && process.env.YOGURT_FAKE_AUDIO_M4A === '1' ? ['m4a'] : audioExts(process.platform, isFake())
   const finishedMeeting = (id: string) => { const m = store.meeting(id); return !!m && m.state !== 'recording' }
-  protocol.handle(AUDIO_SCHEME, createAudioHandler({ dirOf: meetingDir, known: finishedMeeting, ready: async (id) => { await rejoined; await recordingSettled(id); if (isFake()) await waitForFakeAudioMetadata() }, exts: audioKinds }))
+  protocol.handle(AUDIO_SCHEME, createAudioHandler({ dirOf: meetingDir, known: finishedMeeting, screenFile: video.playback,
+    ready: async (id) => { await rejoined; await recordingSettled(id); if (isFake()) await waitForFakeAudioMetadata() }, exts: audioKinds }))
   ipcMain.handle('audio:delete', (_e, id: unknown) => isId(id) ? removeRecording(id) : 'missing')
   ipcMain.handle('audio:tracks', async (_e, id: unknown) => {
     if (!isId(id) || !finishedMeeting(id)) return []
@@ -1410,9 +1403,7 @@ app.whenReady().then(() => {
       const recording = activeMeeting()
       if (recording) stopMeeting(recording.id, 'quit')
       // Music, recorder files and transcription still receive the same bounded graceful shutdown.
-      // the companion says goodbye on the network (so the phone sees the computer leave), for half a second at most
-      const companionStopped = Promise.race([companion?.stop(), new Promise((r) => setTimeout(r, 500))])
-      await Promise.all([media.resume(), settleRecording().then(() => settleTranscription()), companionStopped, recording && video.ready(recording.id)])
+      await Promise.all([media.resume(), settleRecording().then(() => settleTranscription()), recording && video.ready(recording.id)])
       allowQuit = true
       finishQuit()
     })().catch((err) => console.error('quit was cancelled because saving or shutdown failed', err)).finally(() => {
@@ -1429,7 +1420,7 @@ app.whenReady().then(() => {
   ipcMain.handle('meetings:get', (_e, id: unknown) => {
     const m = isId(id) ? getMeeting(id) : undefined
     if (m) store.noteOpened(m.id)
-    return m && { ...m, ...(recordingPaused(m.id) ? { paused: true } : {}), ...(previewLive(m.id) ? { liveExternalPreview: true } : {}) }
+    return m && { ...m, ...(recordingPaused(m.id) ? { paused: true } : {}), ...(previewLive(m.id) ? { liveExternalPreview: true } : {}), ...(video.active(m.id) ? { recordingScreen: true } : {}) }
   })
   // the person's own title for a note
   ipcMain.handle('meetings:rename', (_e, id: unknown, title: unknown) => { if (isId(id) && typeof title === 'string') renameMeeting(id, title) })
@@ -1521,57 +1512,6 @@ app.whenReady().then(() => {
     } catch (e) { console.warn('tidying prepared notes failed', e) }
   }
   tidyPrepared(); setInterval(tidyPrepared, 60_000).unref()
-  // Only an existing pairing or the Pair a phone action unlocks the companion's identity.
-  app.on('will-quit', () => { void companion?.stop() })
-  const meetingsChanged = () => { win?.webContents.send('meetings:changed'); win?.webContents.send('folders:changed') }
-  const companionOn = companionWanted(process.env, isFake())
-  const startCompanion = () => createCompanion({
-    store, userDataDir: userDataDir(), open: openSecret, appVersion: app.getVersion(),
-    seal: (plain) => {
-      const sealed = sealSecret(plain)
-      if (sealed.startsWith('b:')) console.warn('COMPANION key not sealed: no system keychain')
-      return sealed
-    },
-    deviceName: companionDeviceName, recording: () => !!activeMeeting(),
-    log: (...parts) => console.info(...parts),
-    // the phone's question asked like one in Ask (it is kept there too), answered once it's written
-    ask: async (question, scope) => {
-      if (askUnavailable()) throw new Error('waits for the meeting')
-      const meetingIds = scope?.meetingIds ?? (scope?.folderId ? store.folderMeetingIds(scope.folderId) : undefined)
-      const { id, done } = conversations.ask(null, question, meetingIds ? { scope: meetingIds } : {})
-      await done
-      const turn = conversations.view(id)?.turns.at(-1)
-      if (!turn || turn.status !== 'done') throw new Error('no answer')
-      return { answer: turn.answer, sources: askSources(turn.sources) }
-    },
-    // a meeting recorded on the phone: its audio goes where an imported file's would, then it is transcribed and its
-    // notes written the same way; the phone's transcript and draft notes show until this computer's replace them
-    importRecording: (m, audioPath, draft) => importPhoneRecording({ store, meetingDir, changed: meetingsChanged,
-      start: (id, again) => savedTranscriptions.start(id, again) }, m, audioPath, draft),
-    audioFiles: async (id) => {
-      await rejoined; await recordingSettled(id)
-      // the iPhone plays what the note's player plays: the mic without echo where there is one (#166)
-      return (['me', 'them'] as const).flatMap((track) => { const path = playbackFile(meetingDir(id), track, audioKinds); return path ? [{ track, path }] : [] })
-    },
-    ops: {
-      // a new revision; an open note takes it unless it was typed in since (then both texts are kept)
-      notesRewrite: (id, mine) => { notes.phoneMine(id, mine) },
-      // the same refusals and follow-ups as the window's own Delete and Restore
-      trashBlocked: (id) => id === resumingId || stopSavePending(id),
-      trashed: (id) => {
-        indexer.forget(id)
-        meetingsChanged()
-        if (route === `/note/${id}`) { route = ''; win?.webContents.send('nav:go', route) }
-      },
-      restored: (id) => { indexer.restored(id); meetingsChanged() },
-      foldersChanged: () => { win?.webContents.send('folders:changed'); folderSuggestions.refresh() },
-    },
-  }).then((c) => { companion = c; return c }, (err) => { console.error('COMPANION could not start', (err as Error).name); return undefined })
-  hookCompanion({
-    start: companionOn ? startCompanion : undefined,
-    reconnect: companionOn && !!store.db.prepare('SELECT 1 FROM companion_devices LIMIT 1').get(),
-    send: (s) => { if (win && !win.isDestroyed()) win.webContents.send('companion:status', s) },
-  })
   ipcMain.handle('meetings:cards', (_e, o: { before?: { at: number; id: string }; limit?: number; folder?: string }) => {
     const limit = Math.max(1, Math.min(1000, Number(o?.limit) || 40))
     const b = o?.before

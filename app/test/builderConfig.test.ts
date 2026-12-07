@@ -5,9 +5,9 @@ import { expect, it } from 'vitest'
 // Windows checks the file out with CRLF line endings
 const config = readFileSync(join(__dirname, '../electron-builder.yml'), 'utf8').replaceAll('\r\n', '\n')
 
-it('declares the companion Bonjour service alongside its Local Network explanation', () => {
-  expect(config).toContain('NSLocalNetworkUsageDescription:')
-  expect(config).toMatch(/NSBonjourServices:\n      - _yogurt\._tcp\n/)
+it('does not advertise phone pairing on the local network', () => {
+  expect(config).not.toContain('_yogurt._tcp')
+  expect(config).not.toContain('NSLocalNetworkUsageDescription:')
 })
 
 it('uninstalling on Windows never deletes the profile: it holds every meeting', () => {

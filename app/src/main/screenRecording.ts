@@ -4,6 +4,7 @@ import { mkdir, open, readdir, rename, rm, writeFile, type FileHandle } from 'no
 import { join } from 'node:path'
 import { isId } from './ipcArgs'
 import { SCREEN_FRAMES, SCREEN_PARTIAL, SCREEN_RECORDING, type ScreenRecordingState } from '../shared/screenRecording'
+import { prepareScreenPlayback } from './screenPlayback'
 
 type Capture = {
   id: string; handle: FileHandle; dir: string; bytes: number; frames: number; lastFrame: number; frameInterval: number
@@ -23,6 +24,7 @@ export function hookScreenRecording(d: {
   let selected: DesktopCapturerSource | undefined
   let granted = false, starting = false, sourceRequest = 0
   let capture: Capture | undefined
+  const preparing = new Map<string, Promise<string>>()
   const trusted = (e: IpcMainInvokeEvent) => e.sender === d.window()?.webContents && e.senderFrame === e.sender.mainFrame
   const send = (state: ScreenRecordingState) => {
     const contents = d.window()?.webContents
@@ -125,6 +127,15 @@ export function hookScreenRecording(d: {
   })
 
   return {
+    active: (id: string) => capture?.id === id && !capture.finishing,
+    playback(id: string) {
+      let job = preparing.get(id)
+      if (!job) {
+        job = prepareScreenPlayback(d.dir(id)).catch(() => join(d.dir(id), SCREEN_RECORDING)).finally(() => preparing.delete(id))
+        preparing.set(id, job)
+      }
+      return job
+    },
     pause(id: string, paused: boolean) {
       if (capture?.id === id) send({ id, state: paused ? 'pause' : 'resume' })
     },
@@ -136,8 +147,9 @@ export function hookScreenRecording(d: {
       const timer = setTimeout(() => void finish(c).catch(error => console.warn('screen recording finalization failed', error)), 5000)
       void c.closed.then(() => clearTimeout(timer))
     },
-    ready(id: string) {
-      return capture?.id === id ? capture.closed : Promise.resolve()
+    async ready(id: string) {
+      if (capture?.id === id) await capture.closed
+      await preparing.get(id)
     },
   }
 }

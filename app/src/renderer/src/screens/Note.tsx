@@ -128,6 +128,13 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
   const picked = useRef(readingViews.has(id))
   const typing = useRef(false)
   const [primaryState, setPrimary] = useState<'transcript' | 'notes'>(() => readingViews.get(id)?.primary ?? 'notes')
+  const firstScreen = useRef<string | null>(null)
+  useEffect(() => {
+    if (m?.id !== id || !m.recordingScreen || firstScreen.current === id) return
+    firstScreen.current = id
+    picked.current = true
+    setPrimary('transcript')
+  }, [id, m?.id, m?.recordingScreen])
   // If recording removes the selected Summary tab, show Transcript in that same render.
   const primary = instantSummary ? 'notes' : view === 'enhanced' && !hasEnhanced ? 'transcript' : primaryState
   const readingScroll = useScrollMemory<HTMLElement>(`note/${id}/${view}`, !!m && !!notes && primary === 'notes')

@@ -85,6 +85,14 @@ export function ScreenRecordingDialog({ folderId, onClose }: { folderId?: string
   const [selected, setSelected] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [transcription, setTranscription] = useState<{ timing: 'live' | 'after-call' | 'manual'; needsLiveModel: boolean }>()
+  useEffect(() => {
+    let active = true
+    void Promise.all([window.yogurt.settings.get(), window.yogurt.modelProviders.get()]).then(([settings, models]) => {
+      if (active) setTranscription({ timing: settings.transcriptionTiming, needsLiveModel: models.transcription.mode === 'external' && !models.transcription.liveModel })
+    }).catch(() => {})
+    return () => { active = false }
+  }, [])
   useEffect(() => {
     let active = true
     setSelected('')
@@ -131,6 +139,12 @@ export function ScreenRecordingDialog({ folderId, onClose }: { folderId?: string
           <span title={source.name}>{source.name}</span>
         </button>)}
       </div> : <p className="settings-description" role="status">{sources ? t('No recording sources found.') : t('Loading…')}</p>}
+      {transcription && <div className="settings-description">
+        {transcription.timing === 'live' ? t('Yogurt transcribes while you record.') : transcription.timing === 'manual'
+          ? t('You can transcribe each call when you are ready.') : transcription.needsLiveModel
+            ? t('Configure a real-time model to transcribe while recording.') : t('Yogurt transcribes after you stop recording.')}
+        {transcription.timing !== 'live' && <button type="button" className="ghost-btn ms-2" onClick={() => { onClose(); window.yogurt.nav.go('/settings/recording') }}>{t('Model settings')}</button>}
+      </div>}
       {(failed || settings) && <p role={failed ? 'alert' : undefined} className="settings-description text-danger">{t('Screen recording could not start. Check your screen recording permission and try again.')}</p>}
       {settings && <button type="button" className="workspace-button" onClick={() => void window.yogurt.permissions.open('systemAudio')}>{t('Open System Settings')}</button>}
     </div>

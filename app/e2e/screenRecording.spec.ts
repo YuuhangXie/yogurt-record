@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 
-test('selects a window, saves a video beside the audio and plays it from the note', { tag: '@windows' }, async () => {
+test('records a window with live text, then plays the indexed video with captions', { tag: '@windows' }, async () => {
   test.skip(process.platform !== 'darwin' && process.platform !== 'win32', 'screen recording is offered on macOS and Windows')
   const profile = mkdtempSync(join(tmpdir(), 'yogurt-screen-recording-'))
   const app = await electron.launch({
@@ -36,6 +36,7 @@ test('selects a window, saves a video beside the audio and plays it from the not
     await page.getByTestId('recording-screen').click()
     const picker = page.getByTestId('screen-recording-picker')
     const start = picker.getByRole('button', { name: 'Record', exact: true })
+    await expect(picker.getByText('Yogurt transcribes while you record.')).toBeVisible()
     await expect(picker.getByRole('button', { name: 'Display 1' })).toBeVisible()
     await expect(start).toBeDisabled()
     await picker.getByRole('combobox', { name: 'Recording source' }).selectOption('window')
@@ -44,6 +45,8 @@ test('selects a window, saves a video beside the audio and plays it from the not
     const stop = page.getByTestId('note-stop')
     await expect(stop).toBeVisible()
     await expect(page.getByTestId('meeting-video-recording')).toBeVisible()
+    await expect(page.getByTestId('note-transcript-toggle')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByTestId('transcript-line').first()).toBeVisible({ timeout: 20_000 })
     const recordings = join(profile, 'meetings')
     await expect.poll(() => {
       try { return statSync(join(recordings, readdirSync(recordings)[0], 'screen.webm.part')).size }
@@ -53,9 +56,38 @@ test('selects a window, saves a video beside the audio and plays it from the not
     const open = page.getByTestId('meeting-video')
     await expect(open).toBeVisible()
     expect(statSync(join(recordings, readdirSync(recordings)[0], 'screen.webm')).size).toBeGreaterThan(0)
+    await expect(page.getByRole('tab', { name: 'Summary' })).toHaveAttribute('aria-selected', 'true')
+    await page.getByTestId('note-transcript-toggle').click()
+    const firstLine = page.getByTestId('transcript-line').first()
+    const track = await firstLine.getAttribute('data-track')
+    const startMs = Number(await firstLine.getAttribute('data-start'))
+    const endMs = await page.evaluate(async ({ id, startMs, track }) =>
+      (await window.yogurt.transcript.get(id)).find(line => line.startMs === startMs && line.track === track)?.endMs,
+    { id: readdirSync(recordings)[0], startMs, track })
+    expect(endMs).toBeGreaterThan(startMs)
+    const audio = page.getByTestId(`player-audio-${track}`)
+    await expect.poll(() => audio.evaluate(node => (node as HTMLAudioElement).duration)).toBeGreaterThan(endMs! / 1000)
+    await audio.evaluate(node => {
+      node.addEventListener('playing', () => { (node as HTMLElement).dataset.playedPreview = 'true' }, { once: true })
+    })
+    await firstLine.hover()
+    await firstLine.locator('xpath=following-sibling::*[1]').getByRole('button').click()
+    await expect(page.getByRole('form', { name: 'Edit transcript' })).toBeVisible()
+    await expect(audio).toHaveAttribute('data-played-preview', 'true')
+    await expect.poll(() => audio.evaluate(node => (node as HTMLAudioElement).paused)).toBe(true)
+    expect(await audio.evaluate(node => (node as HTMLAudioElement).currentTime)).toBeCloseTo(endMs! / 1000, 1)
+    await page.getByRole('form', { name: 'Edit transcript' }).getByRole('button', { name: 'Cancel' }).click()
     await open.click()
     const video = page.getByTestId('meeting-video-player').locator('video')
     await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).videoWidth)).toBe(640)
+    await expect.poll(() => video.evaluate(element => Number.isFinite((element as HTMLVideoElement).duration))).toBe(true)
+    const subtitles = page.getByTestId('meeting-video-player').getByRole('button', { name: 'Subtitles' })
+    await expect(subtitles).toHaveAttribute('aria-pressed', 'true')
+    expect(await video.evaluate(element => (element as HTMLVideoElement).textTracks[0].cues?.length ?? 0)).toBeGreaterThan(0)
+    await subtitles.click()
+    await expect(subtitles).toHaveAttribute('aria-pressed', 'false')
+    await video.evaluate(element => { const v = element as HTMLVideoElement; v.currentTime = v.duration / 2 })
+    await expect.poll(() => video.evaluate(element => { const v = element as HTMLVideoElement; return !v.seeking && Math.abs(v.currentTime - v.duration / 2) < 0.2 })).toBe(true)
     await video.evaluate(element => (element as HTMLVideoElement).play())
     await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
   } finally {

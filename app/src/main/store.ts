@@ -2,6 +2,7 @@ import { segmentSpeaker, speakerName } from './speakerName'
 import type { CallSample } from './callNames/attribute'
 import { transcriptionBusy, type TranscriptionState } from '../shared/transcription'
 import type { TranscriptEdit, TranscriptEditResult } from '../shared/transcriptEdits'
+import { withoutTranscriptCopies } from '../shared/transcriptCopies'
 import { eventIds, type CalEvent } from './calendar'
 import { matchSearchPeople, searchPersonKey, uniqueSearchPeople } from '../shared/searchPeople'
 import { oneEdit, parseSearchQuery, type SearchOptions } from '../shared/searchQuery'
@@ -617,8 +618,10 @@ export class Store {
   /** last: only the latest lines (the recorder's hover reads a recent tail, however long the meeting runs) */
   segments(meetingId: string, o: { hidden?: boolean; last?: number } = {}): Segment[] {
     const where = o.hidden ? 'meeting_id = ?' : 'meeting_id = ? AND hidden = 0'
-    if (o.last) return (this.db.prepare(`SELECT * FROM (SELECT * FROM segments WHERE ${where} ORDER BY start_ms DESC, id DESC LIMIT ?) ORDER BY start_ms, id`).all(meetingId, o.last) as Row[]).map(toSegment)
-    return (this.db.prepare(`SELECT * FROM segments WHERE ${where} ORDER BY start_ms, id`).all(meetingId) as Row[]).map(toSegment)
+    const rows = o.last
+      ? this.db.prepare(`SELECT * FROM (SELECT * FROM segments WHERE ${where} ORDER BY start_ms DESC, id DESC LIMIT ?) ORDER BY start_ms, id`).all(meetingId, o.last)
+      : this.db.prepare(`SELECT * FROM segments WHERE ${where} ORDER BY start_ms, id`).all(meetingId)
+    return withoutTranscriptCopies((rows as Row[]).map(toSegment))
   }
   /** Full saved history establishes legacy colours; new names append even after late attribution. */
   speakerOrder(meetingId: string, arriving?: string | null): string[] {
@@ -701,8 +704,12 @@ export class Store {
     const speaker = segmentSpeaker(edit.speaker)
     if (speaker === null && (edit.kind !== 'line' || edit.speaker !== null)) return 'invalid'
     if (edit.kind === 'line' && (typeof edit.text !== 'string' || !edit.text.trim() || edit.text.length > 20_000)) return 'invalid'
-    let lines = [anchor]
-    if (edit.kind !== 'line') {
+    let lines: Segment[]
+    if (edit.kind === 'line') {
+      // Older providers sometimes saved several copies of this same utterance. An edit must not reveal those copies.
+      lines = this.db.prepare(`SELECT * FROM segments WHERE meeting_id=? AND track=? AND speaker IS ? AND text=?
+        AND hidden=0 AND end_ms=? AND start_ms BETWEEN ? AND ?`).all(id, anchor.track, anchor.speaker, anchor.text, anchor.endMs, anchor.startMs - 40, anchor.startMs + 40).map(toSegment)
+    } else {
       if (speaker === anchor.speaker) return 'saved'
       const exists = !!this.db.prepare('SELECT 1 FROM segments WHERE meeting_id=? AND track=? AND speaker IS ? AND hidden=0 LIMIT 1').get(id, anchor.track, speaker)
       if (edit.kind === 'rename' && exists) return 'name-exists'
