@@ -57,6 +57,7 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
 
   const restart = restartState(status, recording)
   const showRestart = restart !== 'hidden' || !!downloaded
+  const showDownload = status?.state === 'available'
   const updateVersion = downloaded || status?.next
   const install = async () => {
     if (restart !== 'ready' || restarting.current) return
@@ -90,10 +91,10 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
       }}>
         <Tooltip.Root disabled={open}>
           <Menu.Trigger ref={button} data-testid="corner-menu-button" className="workspace-icon ghost-btn corner-trigger no-drag"
-            aria-label={t('Help and settings')} aria-description={showRestart ? t('Update ready') : undefined}
+            aria-label={t('Help and settings')} aria-description={showRestart ? t('Update ready') : showDownload ? t('Version {version} is available', { version: status.next ?? '' }) : undefined}
             render={<Tooltip.Trigger delay={180} />}>
             <span aria-hidden="true"><CornerMark size={18} className="corner-brand" /></span>
-            {showRestart && <span className="corner-badge" data-testid="corner-notice-dot" aria-hidden="true" />}
+            {(showRestart || showDownload) && <span className="corner-badge" data-testid="corner-notice-dot" aria-hidden="true" />}
           </Menu.Trigger>
           <ActionTooltipPopup label={t('Help and settings')} align="start" />
         </Tooltip.Root>
@@ -109,6 +110,7 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
                 return <Menu.Item key={id} label={labels[id]} data-testid={id === 'settings' ? 'settings-open' : id === 'trash' ? 'nav-trash' : 'corner-shortcuts'}
                   aria-current={section === '/' + id ? 'page' : undefined} onClick={() => { destination.current = id; setOpen(false) }}>
                   <Icon size={15} aria-hidden="true" /><span>{labels[id]}</span><kbd>{keys(shortcutKeys[id])}</kbd>
+                  {id === 'settings' && showDownload && rowDot}
                 </Menu.Item>
               })}
               {showRestart && <Menu.Item closeOnClick={false} data-testid="update-restart" disabled={restart !== 'ready' || pending} onClick={() => void install()}>

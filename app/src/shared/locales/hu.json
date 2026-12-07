@@ -566,8 +566,6 @@
   "{done} of {total} GB": "{done} / {total} GB",
   "{progress} · about {minutes} min left": "{progress} · még kb. {minutes} perc",
   "Updates": "Frissítések",
-  "Update Yogurt automatically": "A Yogurt automatikus frissítése",
-  "New versions download in the background and install when you quit.": "Az új verziók a háttérben töltődnek le, és kilépéskor települnek.",
   "Version {version}": "{version} verzió",
   "Up to date": "Naprakész",
   "Checking for updates…": "Frissítések keresése…",

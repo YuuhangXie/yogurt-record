@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { updatesDisabledByBuild, updatesOn } from '../src/main/updates'
+import { updateBuild, updatesOn } from '../src/main/updates'
 
 const installed = { packaged: true, fake: false, profile: false, feed: true }
 
@@ -29,10 +29,11 @@ it('a preview build (unsigned, never released) never looks for new versions, on 
   expect(updatesOn({ ...installed, preview: false })).toBe(true)
 })
 
-it('a preview build is told by its package.json; a release build or anything unreadable is not one', () => {
-  expect(updatesDisabledByBuild(JSON.stringify({ name: 'yogurt', yogurtPreview: true }))).toBe(true)
-  expect(updatesDisabledByBuild(JSON.stringify({ name: 'yogurt', yogurtPrivateRelease: true }))).toBe(true)
-  expect(updatesDisabledByBuild(JSON.stringify({ name: 'yogurt' }))).toBe(false)
-  expect(updatesDisabledByBuild('')).toBe(false)
+it('the packaged metadata separates temporary builds, installer downloads and signed native updates', () => {
+  expect(updateBuild('{"yogurtPreview":true}')).toMatchObject({ disabled: true, published: false, native: false })
+  expect(updateBuild('{"yogurtPrivateRelease":true}')).toMatchObject({ disabled: true, published: false, native: false })
+  expect(updateBuild('{"yogurtPublishedRelease":true}')).toMatchObject({ disabled: false, published: true, native: false })
+  expect(updateBuild('{"yogurtPublishedRelease":true,"yogurtNativeUpdate":true}')).toMatchObject({ disabled: false, published: true, native: true })
+  expect(updateBuild('')).toMatchObject({ disabled: false, published: false, native: false })
 })
 

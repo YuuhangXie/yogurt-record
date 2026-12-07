@@ -586,8 +586,6 @@
   "{done} of {total} GB": "{done} z {total} GB",
   "{progress} · about {minutes} min left": "{progress} · zbývá asi {minutes} min",
   "Updates": "Aktualizace",
-  "Update Yogurt automatically": "Aktualizovat Yogurt automaticky",
-  "New versions download in the background and install when you quit.": "Nové verze se stáhnou na pozadí a nainstalují se, když aplikaci ukončíte.",
   "Version {version}": "Verze {version}",
   "Up to date": "Aktuální",
   "Checking for updates…": "Hledání aktualizací…",

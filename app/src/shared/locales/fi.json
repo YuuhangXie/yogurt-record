@@ -569,8 +569,6 @@
   "{done} of {total} GB": "{done} / {total} Gt",
   "{progress} · about {minutes} min left": "{progress} · noin {minutes} min jäljellä",
   "Updates": "Päivitykset",
-  "Update Yogurt automatically": "Päivitä Yogurt automaattisesti",
-  "New versions download in the background and install when you quit.": "Uudet versiot latautuvat taustalla ja asentuvat, kun lopetat sovelluksen.",
   "Version {version}": "Versio {version}",
   "Up to date": "Ajan tasalla",
   "Checking for updates…": "Etsitään päivityksiä…",

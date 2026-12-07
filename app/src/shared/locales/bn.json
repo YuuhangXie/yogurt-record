@@ -566,8 +566,6 @@
   "{done} of {total} GB": "{total} GB-এর মধ্যে {done}",
   "{progress} · about {minutes} min left": "{progress} · প্রায় {minutes} মিনিট বাকি",
   "Updates": "আপডেট",
-  "Update Yogurt automatically": "Yogurt নিজে থেকে আপডেট করুন",
-  "New versions download in the background and install when you quit.": "নতুন ভার্সন ব্যাকগ্রাউন্ডে ডাউনলোড হয় এবং বন্ধ করলে ইনস্টল হয়।",
   "Version {version}": "ভার্সন {version}",
   "Up to date": "সর্বশেষ ভার্সন আছে",
   "Checking for updates…": "আপডেট খোঁজা হচ্ছে…",

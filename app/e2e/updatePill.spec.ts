@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -14,6 +14,30 @@ async function launch(root = mkdtempSync(join(tmpdir(), 'yogurt-update-')), vers
 }
 const restarts = (app: Awaited<ReturnType<typeof launch>>['app']) =>
   app.evaluate(() => (globalThis as any).__fake__.main().updateRestarts as number)
+
+test('the update channel is selectable in Chinese and survives an app restart', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'yogurt-update-channel-'))
+  const checkChannel = async (change: boolean) => {
+    const { app, page } = await launch(root)
+    try {
+      await page.evaluate(async () => {
+        await window.yogurt.settings.setLanguage('zh-CN')
+        await window.yogurt.nav.go('/settings')
+      })
+      const channel = page.getByLabel('更新通道')
+      if (change) {
+        await channel.selectOption({ label: '正式版' })
+        await expect(channel).toHaveValue('stable')
+        await channel.selectOption({ label: '测试版' })
+      }
+      await expect(channel).toHaveValue('beta')
+    } finally { await app.close() }
+  }
+  try {
+    await checkChannel(true)
+    await checkChannel(false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
 
 test('The corner button opens the approved menu by keyboard and offers a ready update last', async () => {
   const { app, page } = await launch()

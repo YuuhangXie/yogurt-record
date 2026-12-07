@@ -566,8 +566,6 @@
   "{done} of {total} GB": "{done} / {total} GB",
   "{progress} · about {minutes} min left": "{progress} · yaklaşık {minutes} dk kaldı",
   "Updates": "Güncellemeler",
-  "Update Yogurt automatically": "Yogurt'u otomatik güncelle",
-  "New versions download in the background and install when you quit.": "Yeni sürümler arka planda indirilir ve çıktığınızda yüklenir.",
   "Version {version}": "Sürüm {version}",
   "Up to date": "Güncel",
   "Checking for updates…": "Güncellemeler aranıyor…",

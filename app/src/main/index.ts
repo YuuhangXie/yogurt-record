@@ -117,7 +117,8 @@ import { AUDIO_SCHEME, audioExts, createAudioHandler, playbackFile, trackFile, t
 import { hookScreenRecording } from './screenRecording'
 import { screenText } from './screenText'
 import { helperDecode, wavDecode } from './asr/backfill'
-import { finishQuit, hookUpdates, updatesDisabledByBuild, updatesOn } from './updates'
+import { finishQuit, hookUpdates, updateBuild, updatesOn } from './updates'
+import { installerAsset } from './updateReleases'
 import { copyFile, mkdir, rename } from 'node:fs/promises'
 import type { NoteSaveResult, StartResult } from '../shared/types'
 
@@ -1625,11 +1626,12 @@ app.whenReady().then(() => {
   if (quietStart!.window()) createWindow()
   startDetection()
   void setup.start()
-  // new versions from GitHub Releases, downloaded in the background and installed on quit
+  const build = updateBuild(app.isPackaged ? (() => { try { return readFileSync(join(app.getAppPath(), 'package.json'), 'utf8') } catch { return '' } })() : '')
+  const asset = build.published ? installerAsset(process.platform, process.arch) : undefined
+  const feed = app.isPackaged && build.native && existsSync(join(process.resourcesPath, 'app-update.yml'))
   const updatesAvailable = updatesOn({ packaged: app.isPackaged, fake: isFake(), profile: !!process.env.YOGURT_USER_DATA, platform: process.platform, appImage: !!process.env.APPIMAGE,
-    feed: app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
-    preview: app.isPackaged && updatesDisabledByBuild((() => { try { return readFileSync(join(app.getAppPath(), 'package.json'), 'utf8') } catch { return '' } })()) })
-  hookUpdates({ file: join(userDataDir(), 'settings.json'), available: updatesAvailable, recording: () => !!activeMeeting(), quiet: () => !!quietStart?.quiet(),
+    feed: !!asset || feed, preview: build.disabled })
+  hookUpdates({ file: join(userDataDir(), 'settings.json'), available: updatesAvailable, asset, native: feed, recording: () => !!activeMeeting(), quiet: () => !!quietStart?.quiet(),
     // fake mode: a test pretends a version downloaded
     fake: isFake() && process.env.YOGURT_FAKE_UPDATE ? { version: process.env.YOGURT_FAKE_UPDATE, restarted: () => { updateRestarts++ } } : undefined })
     .catch((err) => console.warn("couldn't start looking for new versions", err))

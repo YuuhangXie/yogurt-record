@@ -18,6 +18,10 @@ on:
         description: Build signed packages for a release
         type: boolean
         default: false
+      published_build:
+        description: Enable channel checks in a tagged release
+        type: boolean
+        default: false
       notarize_mac:
         description: Sign and notarize the macOS installer independently of Windows signing
         type: boolean
@@ -80,6 +84,7 @@ jobs:
         working-directory: app
         env:
           RELEASE: ${{ inputs.release == true }}
+          PUBLISHED_BUILD: ${{ inputs.published_build == true }}
           NOTARIZE_MAC: ${{ inputs.release || inputs.notarize_mac }}
           CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
@@ -87,15 +92,18 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          metadata=(-c.extraMetadata.yogurtPreview=true)
+          if [ "$PUBLISHED_BUILD" = true ]; then metadata=(-c.extraMetadata.yogurtPublishedRelease=true); fi
+          if [ "$RELEASE" = true ]; then metadata+=(-c.extraMetadata.yogurtNativeUpdate=true); fi
           if [ "$NOTARIZE_MAC" = true ]; then
             for key in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
               [ -n "${!key}" ] || { echo "::error::Missing release-signing credential $key"; exit 1; }
             done
             args=(--mac --arm64 --publish never)
             if [ "$RELEASE" != true ]; then
-              args=(--mac dmg --arm64 --publish never -c.extraMetadata.yogurtPreview=true)
+              args=(--mac dmg --arm64 --publish never)
             fi
-            pnpm exec electron-builder "${args[@]}" -c.forceCodeSigning=true -c.mac.notarize=true
+            pnpm exec electron-builder "${args[@]}" "${metadata[@]}" -c.forceCodeSigning=true -c.mac.notarize=true
             xcrun stapler validate "dist/mac-arm64/Yogurt Record.app"
             spctl --assess --type execute --verbose=2 "dist/mac-arm64/Yogurt Record.app"
             xcrun notarytool submit dist/Yogurt-mac-arm64.dmg --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
@@ -106,12 +114,13 @@ jobs:
           else
             unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
             export CSC_IDENTITY_AUTO_DISCOVERY=false
-            pnpm exec electron-builder --mac dmg --arm64 --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false -c.extraMetadata.yogurtPreview=true
+            pnpm exec electron-builder --mac dmg --arm64 --publish never "${metadata[@]}" -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false
           fi
           codesign --verify --deep --strict "dist/mac-arm64/Yogurt Record.app"
           hdiutil verify dist/Yogurt-mac-arm64.dmg
           node scripts/mac-uuid.cjs "dist/mac-arm64/Yogurt Record.app"
           node scripts/asar-check.mjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar"
+          node scripts/check-update-build.mjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar" "$PUBLISHED_BUILD" "$RELEASE"
           pnpm exec electron scripts/engine-smoke.cjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar"
       - name: Cache the diarization model
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -231,7 +240,7 @@ jobs:
       - name: Package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          PREVIEW: ${{ inputs.release != true }}
+          PUBLISHED_BUILD: ${{ inputs.published_build == true }}
           SIGN: ${{ inputs.release == true }}
           PUBLISHER: ${{ vars.WINDOWS_PUBLISHER_NAME }}
           PROFILE: ${{ vars.WINDOWS_CERT_PROFILE }}
@@ -240,7 +249,12 @@ jobs:
         run: |
           cd app
           set -- ${{ matrix.platform }} --publish never
-          [ "$PREVIEW" = true ] && set -- "$@" -c.extraMetadata.yogurtPreview=true
+          if [ "$PUBLISHED_BUILD" = true ]; then
+            set -- "$@" -c.extraMetadata.yogurtPublishedRelease=true
+          else
+            set -- "$@" -c.extraMetadata.yogurtPreview=true
+          fi
+          [ "$SIGN" = true ] && set -- "$@" -c.extraMetadata.yogurtNativeUpdate=true
           if [ "$RUNNER_OS" = Windows ] && [ "$SIGN" = true ]; then
             echo "::notice::Signing the Windows installer as $PUBLISHER"
             set -- "$@" "-c.win.azureSignOptions.publisherName=$PUBLISHER" "-c.win.azureSignOptions.endpoint=$ENDPOINT" \
@@ -283,8 +297,7 @@ jobs:
         run: |
           node app/scripts/asar-check.mjs app/dist/${{ matrix.unpacked }}/resources/app.asar
           cd app
-          # a preview never looks for updates; a release build does
-          node -e "const p=JSON.parse(require('@electron/asar').extractFile(process.argv[1],'package.json'));const want=process.argv[2]==='true';if((p.yogurtPreview===true)!==want){console.error('yogurtPreview is',p.yogurtPreview,'but this build is',want?'a preview':'for a release');process.exit(1)}" dist/${{ matrix.unpacked }}/resources/app.asar ${{ inputs.release != true }}
+          node scripts/check-update-build.mjs dist/${{ matrix.unpacked }}/resources/app.asar ${{ inputs.published_build == true }} ${{ inputs.release == true }}
           if [ "$RUNNER_OS" = "Linux" ]; then
             xvfb-run -a pnpm exec electron scripts/engine-smoke.cjs dist/${{ matrix.unpacked }}/resources/app.asar
           else

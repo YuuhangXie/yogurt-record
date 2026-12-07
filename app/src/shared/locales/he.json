@@ -576,8 +576,6 @@
   "{done} of {total} GB": "{done} מתוך {total} GB",
   "{progress} · about {minutes} min left": "{progress} · נותרו כ־{minutes} דק׳",
   "Updates": "עדכונים",
-  "Update Yogurt automatically": "עדכון אוטומטי של Yogurt",
-  "New versions download in the background and install when you quit.": "גרסאות חדשות יורדות ברקע ומותקנות כשיוצאים מהאפליקציה.",
   "Version {version}": "גרסה {version}",
   "Up to date": "מעודכן",
   "Checking for updates…": "מחפש עדכונים…",

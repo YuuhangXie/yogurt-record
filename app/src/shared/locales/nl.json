@@ -566,8 +566,6 @@
   "{done} of {total} GB": "{done} van {total} GB",
   "{progress} · about {minutes} min left": "{progress} · nog ongeveer {minutes} min",
   "Updates": "Updates",
-  "Update Yogurt automatically": "Yogurt automatisch bijwerken",
-  "New versions download in the background and install when you quit.": "Nieuwe versies worden op de achtergrond gedownload en geïnstalleerd als je stopt.",
   "Version {version}": "Versie {version}",
   "Up to date": "Bijgewerkt",
   "Checking for updates…": "Zoeken naar updates…",

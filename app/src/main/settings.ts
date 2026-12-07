@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { betaOn } from '../shared/beta'
 import { isLocale } from '../shared/i18n'
 import { spokenOf, type Spoken } from '../shared/spoken'
-import type { TranscriptionTiming, SummaryTiming } from '../shared/types'
+import type { TranscriptionTiming, SummaryTiming, UpdateChannel } from '../shared/types'
 import type { ModelTask } from '../shared/modelProviders'
 import type { StoredProvider } from './modelProviders/preferences'
 
@@ -93,9 +93,10 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   autoExportAsked?: string
   /** each meeting's recording goes to the folder too, next to its Markdown; off unless turned on */
   autoExportAudio?: boolean
-  /** new versions download by themselves; on unless turned off */
+  /** check for new versions automatically; on unless turned off */
   autoUpdate?: boolean
-  /** when the updater last fetched latest*.yml (ms): checks happen about once a day (updates.ts) */
+  updateChannel?: UpdateChannel
+  /** when the updater last checked its release feed (ms) */
   lastUpdateCheck?: number }
 
 /** "English only" unless Multi-language or another language was picked */

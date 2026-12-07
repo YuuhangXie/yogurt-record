@@ -536,8 +536,6 @@
   "{done} of {total} GB": "{total} GB 중 {done} GB",
   "{progress} · about {minutes} min left": "{progress} · 약 {minutes}분 남음",
   "Updates": "업데이트",
-  "Update Yogurt automatically": "Yogurt 자동 업데이트",
-  "New versions download in the background and install when you quit.": "새 버전은 백그라운드에서 다운로드되고 종료할 때 설치됩니다.",
   "Version {version}": "버전 {version}",
   "Up to date": "최신 버전",
   "Checking for updates…": "업데이트 확인 중…",

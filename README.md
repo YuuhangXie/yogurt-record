@@ -21,6 +21,8 @@ Our conversations should be our own business. Good notes shouldn't need third-pa
 
 Download Apple Silicon macOS and Windows x64 installers from [GitHub Releases](https://github.com/YuuhangXie/yogurt-record/releases). Feature previews appear under **Pre-release**. On-demand builds remain available in [GitHub Actions](https://github.com/YuuhangXie/yogurt-record/actions/workflows/preview.yml).
 
+Choose **Stable releases** or **Beta releases** under **Settings → Updates**. Beta includes both channels. An installed beta starts on the beta channel, and an installed stable release starts on the stable channel. Switching channels keeps the installed version until a newer release is available. Test builds use the GitHub installer download. Signed stable builds can install signed stable updates on quit.
+
 ## What it does
 
 - **Live transcripts.** The default local model turns speech into text as you talk. With a configured Qwen streaming model, the app can show a cloud preview and finalize the transcript and speaker groups after recording.

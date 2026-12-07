@@ -536,8 +536,6 @@
   "{done} of {total} GB": "{done} trên {total} GB",
   "{progress} · about {minutes} min left": "{progress} · còn khoảng {minutes} phút",
   "Updates": "Cập nhật",
-  "Update Yogurt automatically": "Tự động cập nhật Yogurt",
-  "New versions download in the background and install when you quit.": "Phiên bản mới được tải xuống ở chế độ nền và cài đặt khi bạn thoát.",
   "Version {version}": "Phiên bản {version}",
   "Up to date": "Đã cập nhật",
   "Checking for updates…": "Đang kiểm tra bản cập nhật…",

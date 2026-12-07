@@ -576,8 +576,6 @@
   "{done} of {total} GB": "{done} din {total} GB",
   "{progress} · about {minutes} min left": "{progress} · mai sunt aproximativ {minutes} min",
   "Updates": "Actualizări",
-  "Update Yogurt automatically": "Actualizează Yogurt automat",
-  "New versions download in the background and install when you quit.": "Versiunile noi se descarcă în fundal și se instalează când închizi aplicația.",
   "Version {version}": "Versiunea {version}",
   "Up to date": "La zi",
   "Checking for updates…": "Se caută actualizări…",
