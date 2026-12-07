@@ -559,10 +559,21 @@ button.settings-row:focus-visible { --arrow-offset:2px;background-color:var(--ro
   border-radius: 12px;
   box-shadow: var(--shadow);
 }
+.transcript-edit-popup.transcript-line-popup {
+  width: min(480px, calc(100vw - 24px));
+  max-height: min(560px, var(--available-height, 560px));
+  padding: 16px;
+}
 .transcript-editor, .transcript-editor-field { display: grid; gap: 8px; }
 .transcript-editor label, .speaker-group-row label { display: grid; gap: 4px; font-size: 13px; }
 .transcript-editor :is(input, select, textarea) { width: 100%; }
-.transcript-editor textarea { resize: vertical; }
+.transcript-editor .transcript-text-field {
+  height: auto;
+  min-height: 128px;
+  padding: 8px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}
 .speaker-group-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
 .speaker-group-row label { flex: 1; min-width: 120px; }
 .speaker-group-row input { width: 100%; }
@@ -573,23 +584,18 @@ button.settings-row:focus-visible { --arrow-offset:2px;background-color:var(--ro
 .ghost-btn.transcript-line-edit {
   position: absolute;
   inset-inline-end: -3px;
-  inset-block-end: calc(100% - 4px);
+  inset-block-end: calc(100% - 8px);
   z-index: 1;
-  width: 24px;
-  height: 24px;
+  width: 34px;
+  height: 34px;
   padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--float);
   opacity: 0;
   pointer-events: none;
 }
-.ghost-btn.transcript-line-edit:is(:hover, [aria-expanded=true], :active):not(:disabled) { background: transparent; }
-.transcript-line-edit:is(:hover, [aria-expanded=true])::before {
-  content: "";
-  position: absolute;
-  inset: 3px;
-  border-radius: 4px;
-  background: var(--control-hover);
-}
-.transcript-line-edit svg { position: relative; }
+.ghost-btn.transcript-line-edit:is(:hover, [aria-expanded=true], :active):not(:disabled) { background: var(--control-hover); }
 [data-testid="transcript-line"]:is(:hover, :focus-visible) + .transcript-edit-anchor .transcript-line-edit,
 .transcript-line-edit:is(:hover, :focus-visible, [aria-expanded=true]) { opacity: 1; pointer-events: auto; }
 .note-primary-tools .transcript-toolbar { gap: 4px; }
