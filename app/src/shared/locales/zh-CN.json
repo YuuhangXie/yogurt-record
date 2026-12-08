@@ -82,6 +82,7 @@
   "Testing connection…": "正在测试连接…",
   "That speaker already exists. Choose the speaker from the list.": "该说话人已存在。请从列表中选择这位说话人。",
   "The new transcript could not be matched to your edits. Your previous transcript was kept.": "新逐字稿无法匹配部分人工修改，已保留原逐字稿。",
+  "Retranscription finished. Your previous text and speaker assignments were kept where the edits could not be matched.": "重新转写已完成。部分修改无法自动迁移，已保留对应段落的原有文字和说话人。",
   "The provider could not be reached. Check the endpoint and try again.": "无法连接模型服务。请检查 API 地址后重试。",
   "The provider did not accept this model or request.": "模型服务不支持此模型或请求。",
   "The provider rejected the API key. Check the key and endpoint.": "模型服务拒绝了此 API 密钥。请检查密钥和地址。",

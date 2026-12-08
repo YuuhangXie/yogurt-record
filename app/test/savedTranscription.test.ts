@@ -76,6 +76,30 @@ it('retains a complete original when a replacement finishes without usable words
  await vi.waitFor(()=>expect(jobs.owns(id)).toBe(false));expect(store.segments(id).map(l=>l.text)).toEqual(['Original']);expect(store.meeting(id)?.transcriptionAgain).not.toBe(true);expect(summarize).not.toHaveBeenCalled()
 })
 
+it.each([false, true])('finishes a legacy correction conflict and keeps unmatched edits (external: %s)', async external => {
+  jobs = createSavedTranscriptions({ store, ready: () => true, recording: () => false, external: () => external,
+    tracks: async () => ({ them: (async function* () { yield new Float32Array(1600) })() }), transcribe, summarize, changed })
+  const { id } = note()
+  store.addSegments([line(id, 0, 500, '错误的错误码'), line(id, 600, 1000, '旧稿结尾')])
+  const [first] = store.segments(id)
+  expect(store.editTranscript(id, { kind: 'line', segmentId: first.id, text: '登录返回 401', speaker: '周' })).toBe('saved')
+  store.setNotes(id, { enhanced: 'Saved summary' })
+  store.beginTranscriptionReplacement(id)
+  store.updateMeeting(id, { transcriptionState: 'correction-conflict', transcriptionPending: true })
+  transcribe.mockImplementationOnce(async (_id, _tracks, options) => {
+    expect(options.fromMs).toEqual({})
+    options.save([line(id, 0, 500, '无法匹配的文字'), line(id, 600, 1000, '新稿结尾')])
+    return true
+  })
+  expect(await jobs.start(id)).toBe(true)
+  await vi.waitFor(() => expect(store.meeting(id)).toMatchObject({ transcriptionState: 'done', retainedTranscriptEdits: 1 }))
+  expect(store.meeting(id)?.transcriptionAgain).toBeUndefined()
+  expect(store.meeting(id)?.transcriptionPending).toBeUndefined()
+  expect(store.segments(id).map(({ text, speaker }) => [text, speaker])).toEqual([['登录返回 401', '周'], ['新稿结尾', null]])
+  expect(changed).toHaveBeenLastCalledWith(id, true)
+  expect(summarize).not.toHaveBeenCalled()
+})
+
 it('rewrites the notes of a phone recording once its transcript is replaced, then never again over them',async()=>{
  const id=note().id;store.addSegments([line(id,0,300,'Phone line')]);store.setNotes(id,{enhanced:'Phone draft'});store.updateMeeting(id,{sourceId:`phone-draft:${id}`})
  transcribe.mockImplementationOnce(async(_id,_tracks,options)=>{options.save([line(id,0,300,'Computer line')]);return true})

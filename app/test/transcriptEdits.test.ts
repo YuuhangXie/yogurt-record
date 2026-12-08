@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
 import { mergeBackup } from '../src/main/backup'
-import { openStore, TranscriptCorrectionConflict } from '../src/main/store'
+import { openStore } from '../src/main/store'
 
-it('persists speaker edits and text through backup and a matching retranscription, preserving the old result on a conflict', () => {
+it('persists speaker edits and text through backup and retranscription, even when some passages cannot be matched', () => {
   const source = openStore(':memory:')
   const target = openStore(':memory:')
   try {
@@ -33,15 +33,52 @@ it('persists speaker edits and text through backup and a matching retranscriptio
     expect(target.meeting(id)?.externalTranscription).toBe(true)
     expect(target.segments(id).map(line => line.speaker)).toEqual(['林', '林', '周', 'Speaker 9'])
     expect(target.segments(id)[2].text).toBe('收到，quarterly roadmap。')
-    const corrected = target.segments(id)
     target.beginTranscriptionReplacement(id)
-    target.addTranscriptionDraft(id, [{ ...lines[0], text: 'Unrelated audio' }])
-    expect(() => target.commitTranscriptionDraft(id)).toThrow(TranscriptCorrectionConflict)
-    expect(target.segments(id)).toEqual(corrected)
+    target.addTranscriptionDraft(id, [{ ...lines[0], text: 'Unrelated audio' }, { ...lines[3], text: '新的麦克风转录' }])
+    target.commitTranscriptionDraft(id)
+    expect(target.meeting(id)).toMatchObject({ transcriptionState: 'done', retainedTranscriptEdits: 3 })
+    expect(target.segments(id).map(line => [line.text, line.speaker])).toEqual([
+      ['今天 review。', '林'], ['I will update it.', '林'], ['收到，quarterly roadmap。', '周'], ['新的麦克风转录', 'Speaker 1'],
+    ])
+    expect(target.search('quarterly roadmap', 5)).toHaveLength(1)
+    target.beginTranscriptionReplacement(id)
+    target.commitTranscriptionDraft(id, lines)
+    expect(target.meeting(id)?.retainedTranscriptEdits).toBeUndefined()
+    expect(target.segments(id)[2]).toMatchObject({ text: '收到，quarterly roadmap。', speaker: '周' })
   } finally {
     target.close()
     source.close()
   }
+})
+
+it('follows split passages, keeps corrections beside changed segmentation, and publishes surrounding new text', () => {
+  const store = openStore(':memory:')
+  try {
+    const { id } = store.createMeeting({ title: 'Review', startedAt: 1, endedAt: 10_000, eventId: null, app: null, attendees: [], state: 'done' })
+    const line = (startMs: number, endMs: number, text: string, speaker = 'Speaker 1') =>
+      ({ meetingId: id, track: 'them' as const, startMs, endMs, text, speaker })
+    store.addSegments([
+      line(0, 850, '旧的开场'), line(900, 1950, '今天 review 下需求'), line(2100, 2800, '接口文档正式发布了'),
+      line(3000, 3930, '待修改的错误码'), line(3960, 4550, '旁边还有一条'), line(4700, 5300, '旧稿最后一句'),
+    ])
+    const [, split, near, merged] = store.segments(id)
+    for (const segment of [split, near]) {
+      expect(store.editTranscript(id, { kind: 'assign', segmentId: segment.id, speaker: '周', previousSpeaker: 'Speaker 1' })).toBe('saved')
+    }
+    expect(store.editTranscript(id, { kind: 'text', segmentId: merged.id, previousText: merged.text, text: '错误码是 401。' })).toBe('saved')
+    store.beginTranscriptionReplacement(id)
+    store.commitTranscriptionDraft(id, [
+      line(10, 830, '新开场'), line(920, 1350, '今天 review', 'Speaker 6'), line(1370, 1960, '下需求', 'Speaker 7'),
+      line(2110, 2830, '接口文档正式发版了', 'Speaker 7'), line(3010, 4510, '错误码和后面的内容被合到一段'),
+      line(4710, 5290, '新稿结尾'),
+    ])
+    expect(store.meeting(id)).toMatchObject({ transcriptionState: 'done', retainedTranscriptEdits: 1 })
+    expect(store.segments(id).map(line => [line.text, line.speaker])).toEqual([
+      ['新开场', 'Speaker 1'], ['今天 review', '周'], ['下需求', '周'], ['接口文档正式发版了', '周'],
+      ['错误码是 401。', 'Speaker 1'], ['旁边还有一条', 'Speaker 1'], ['新稿结尾', 'Speaker 1'],
+    ])
+    expect(store.search('401', 5)).toHaveLength(1)
+  } finally { store.close() }
 })
 
 it('keeps text and speaker edits independent and undoes a group merge without moving the existing destination lines', () => {
