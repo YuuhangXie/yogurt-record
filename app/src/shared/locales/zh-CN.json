@@ -80,7 +80,7 @@
   "Summary model": "纪要模型",
   "Test connection": "测试连接",
   "Testing connection…": "正在测试连接…",
-  "That speaker already exists. Use Merge speakers to combine the groups.": "该说话人已存在。请使用「合并说话人」合并这两个分组。",
+  "That speaker already exists. Choose the speaker from the list.": "该说话人已存在。请从列表中选择这位说话人。",
   "The new transcript could not be matched to your edits. Your previous transcript was kept.": "新逐字稿无法匹配部分人工修改，已保留原逐字稿。",
   "The provider could not be reached. Check the endpoint and try again.": "无法连接模型服务。请检查 API 地址后重试。",
   "The provider did not accept this model or request.": "模型服务不支持此模型或请求。",

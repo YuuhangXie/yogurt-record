@@ -56,6 +56,7 @@ it('keeps text and speaker edits independent and undoes a group merge without mo
     const merge = { kind: 'merge' as const, segmentId: first.id, speaker: '林', previousSpeaker: 'Speaker 8', expectedCount: 2 }
 
     expect(store.editTranscript(id, { kind: 'text', segmentId: first.id, previousText: '转录词', text: '纠正词' })).toBe('saved')
+    expect(store.editTranscript(id, { kind: 'new', segmentId: second.id, previousSpeaker: 'Speaker 8', speaker: '林' })).toBe('name-exists')
     expect(store.editTranscript(id, { kind: 'assign', segmentId: second.id, previousSpeaker: 'Speaker 8', speaker: '周' })).toBe('saved')
     expect(store.editTranscript(id, merge)).toBe('conflict')
     expect(store.undoTranscriptEdit(id)).toBe('saved')

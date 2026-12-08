@@ -707,27 +707,29 @@ export class Store {
 
   editTranscript(id: string, edit: TranscriptEdit): TranscriptEditResult {
     if (!this.transcriptEditable(id)) return 'unavailable'
-    if (!edit || !Number.isSafeInteger(edit.segmentId) || !['line', 'text', 'assign', 'rename', 'merge'].includes(edit.kind)) return 'invalid'
+    if (!edit || !Number.isSafeInteger(edit.segmentId) || !['line', 'text', 'assign', 'new', 'rename', 'merge'].includes(edit.kind)) return 'invalid'
     const row = this.db.prepare('SELECT * FROM segments WHERE meeting_id=? AND id=? AND hidden=0').get(id, edit.segmentId)
     if (!row) return 'unavailable'
     const anchor = toSegment(row)
     const wholeGroup = edit.kind === 'rename' || edit.kind === 'merge'
     const speaker = edit.kind === 'text' ? anchor.speaker : segmentSpeaker(edit.speaker)
-    if (edit.kind !== 'text' && speaker === null && (wholeGroup || edit.speaker !== null)) return 'invalid'
+    if (edit.kind !== 'text' && speaker === null && (wholeGroup || edit.kind === 'new' || edit.speaker !== null)) return 'invalid'
     const changesText = edit.kind === 'line' || edit.kind === 'text'
     if (changesText && (typeof edit.text !== 'string' || !edit.text.trim() || edit.text.length > 20_000)) return 'invalid'
     if (edit.kind === 'text' && anchor.text !== edit.previousText) return 'conflict'
     if ('previousSpeaker' in edit && anchor.speaker !== edit.previousSpeaker) return 'conflict'
+    if (edit.kind === 'new' || wholeGroup) {
+      if (wholeGroup && speaker === anchor.speaker) return 'saved'
+      const exists = !!this.db.prepare('SELECT 1 FROM segments WHERE meeting_id=? AND track=? AND speaker IS ? AND hidden=0 LIMIT 1').get(id, anchor.track, speaker)
+      if (edit.kind !== 'merge' && exists) return 'name-exists'
+      if (edit.kind === 'merge' && !exists) return 'invalid'
+    }
     let lines: Segment[]
     if (!wholeGroup) {
       // Older providers sometimes saved several copies of this same utterance. An edit must not reveal those copies.
       lines = this.db.prepare(`SELECT * FROM segments WHERE meeting_id=? AND track=? AND speaker IS ? AND text=?
         AND hidden=0 AND end_ms=? AND start_ms BETWEEN ? AND ?`).all(id, anchor.track, anchor.speaker, anchor.text, anchor.endMs, anchor.startMs - 40, anchor.startMs + 40).map(toSegment)
     } else {
-      if (speaker === anchor.speaker) return 'saved'
-      const exists = !!this.db.prepare('SELECT 1 FROM segments WHERE meeting_id=? AND track=? AND speaker IS ? AND hidden=0 LIMIT 1').get(id, anchor.track, speaker)
-      if (edit.kind === 'rename' && exists) return 'name-exists'
-      if (edit.kind === 'merge' && !exists) return 'invalid'
       lines = this.db.prepare('SELECT * FROM segments WHERE meeting_id=? AND track=? AND speaker IS ? AND hidden=0').all(id, anchor.track, anchor.speaker).map(toSegment)
       if (edit.expectedCount !== undefined && lines.length !== edit.expectedCount) return 'conflict'
     }

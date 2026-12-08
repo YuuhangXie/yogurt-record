@@ -44,7 +44,7 @@ export function useTranscriptReview(id: string, available: boolean) {
       if (showing.current === meetingId) {
         if (result === 'saved') setMessage({ text: confirmation })
         else setMessage({ error: true, text: result === 'name-exists'
-          ? t('That speaker already exists. Use Merge speakers to combine the groups.')
+          ? t('That speaker already exists. Choose the speaker from the list.')
           : result === 'conflict' ? t('The transcript has changed. Review the latest version before trying again.')
           : t('The transcript could not be edited. Try again.') })
         void api.canUndo(meetingId).then(on => { if (showing.current === meetingId) setUndoable(on) }).catch(() => {})

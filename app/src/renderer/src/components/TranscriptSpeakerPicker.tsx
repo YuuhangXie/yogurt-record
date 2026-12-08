@@ -4,7 +4,7 @@ import { transcriptSpeaker } from '../../../shared/transcript'
 import type { Segment } from '../../../shared/types'
 import type { TranscriptEdit } from '../../../shared/transcriptEdits'
 
-const defaultSpeaker = ''
+const speakerOption = (speaker: string | null) => speaker === null ? 'default' : `name:${speaker}`
 
 export function TranscriptSpeakerPicker({ line, choices, count, busy, onSave, onClose }: {
   line: Segment
@@ -15,20 +15,25 @@ export function TranscriptSpeakerPicker({ line, choices, count, busy, onSave, on
   onClose(): void
 }) {
   const inputId = useId()
-  const [choice, setChoice] = useState<string>()
+  const [choice, setChoice] = useState('')
   const [mode, setMode] = useState<'pick' | 'rename' | 'new'>('pick')
   const [name, setName] = useState('')
   const previousSpeaker = line.speaker
   const visibleName = transcriptSpeaker(line)
-  const target = choice === defaultSpeaker ? null : choice
+  const target = choices.find(speaker => speakerOption(speaker) === choice)
   const namedTarget = typeof target === 'string'
   const caption = (speaker: string | null) => transcriptSpeaker({ ...line, speaker })
   const segmentId = line.id
 
-  async function apply(kind: 'assign' | 'merge' | 'rename', speaker: string | null) {
-    if (busy || (kind !== 'assign' && !speaker)) return
-    const edit: TranscriptEdit = kind === 'assign' ? { kind, segmentId, speaker, previousSpeaker }
-      : { kind, segmentId, speaker: speaker!, previousSpeaker, expectedCount: count }
+  async function apply(kind: 'assign' | 'new' | 'merge' | 'rename', speaker: string | null) {
+    if (busy) return
+    const identity = { segmentId, previousSpeaker }
+    let edit: TranscriptEdit
+    if (kind === 'assign') edit = { kind, speaker, ...identity }
+    else {
+      if (!speaker) return
+      edit = kind === 'new' ? { kind, speaker, ...identity } : { kind, speaker, expectedCount: count, ...identity }
+    }
     const confirmation = kind === 'rename' ? t('Speaker renamed to {speaker}', { speaker: caption(speaker) })
       : kind === 'merge' ? t('Moved {total} segments to {speaker}', { total: count, speaker: caption(speaker) })
       : t('Segment assigned to {speaker}', { speaker: caption(speaker) })
@@ -37,7 +42,7 @@ export function TranscriptSpeakerPicker({ line, choices, count, busy, onSave, on
 
   function submitName(event: FormEvent) {
     event.preventDefault()
-    if (name.trim()) void apply(mode === 'rename' ? 'rename' : 'assign', name.trim())
+    if (name.trim()) void apply(mode === 'rename' ? 'rename' : 'new', name.trim())
   }
 
   function dismiss(event: KeyboardEvent) {
@@ -50,10 +55,9 @@ export function TranscriptSpeakerPicker({ line, choices, count, busy, onSave, on
   return mode === 'pick' ? <div className="transcript-speaker-picker" role="group" aria-label={t('Change speaker')} onKeyDown={dismiss}>
     {choices.length > 0 && <>
       <label htmlFor={inputId}>{t('Assign to')}</label>
-      <select id={inputId} className="settings-select" value={choice ?? ':pick'} disabled={busy}
-        onChange={event => setChoice(event.target.value === ':pick' ? undefined : event.target.value)}>
-        <option value=":pick">{t('Choose a speaker')}</option>
-        {choices.map(speaker => <option key={speaker ?? defaultSpeaker} value={speaker ?? defaultSpeaker}>{caption(speaker)}</option>)}
+      <select id={inputId} className="settings-select" value={choice} disabled={busy} onChange={event => setChoice(event.target.value)}>
+        <option value="">{t('Choose a speaker')}</option>
+        {choices.map(speaker => <option key={speakerOption(speaker)} value={speakerOption(speaker)}>{caption(speaker)}</option>)}
       </select>
       <div className="transcript-review-actions">
         <button type="button" className="workspace-button primary" disabled={busy || target === undefined}

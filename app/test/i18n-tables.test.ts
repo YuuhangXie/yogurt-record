@@ -89,7 +89,7 @@ const englishFallback = new Set([
   "Summary model",
   "Test connection",
   "Testing connection…",
-  "That speaker already exists. Use Merge speakers to combine the groups.",
+  "That speaker already exists. Choose the speaker from the list.",
   "The new transcript could not be matched to your edits. Your previous transcript was kept.",
   "The provider could not be reached. Check the endpoint and try again.",
   "The provider did not accept this model or request.",

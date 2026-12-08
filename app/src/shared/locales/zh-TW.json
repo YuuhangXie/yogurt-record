@@ -80,7 +80,7 @@
   "Summary model": "會議摘要模型",
   "Test connection": "測試連線",
   "Testing connection…": "正在測試連線…",
-  "That speaker already exists. Use Merge speakers to combine the groups.": "該講者已存在。請使用「合併講者」合併這兩個群組。",
+  "That speaker already exists. Choose the speaker from the list.": "該講者已存在。請從清單中選擇這位講者。",
   "The new transcript could not be matched to your edits. Your previous transcript was kept.": "新逐字稿無法對應部分手動修改，已保留原逐字稿。",
   "The provider could not be reached. Check the endpoint and try again.": "無法連線至模型服務。請檢查 API 位址後再試。",
   "The provider did not accept this model or request.": "模型服務不支援此模型或要求。",
