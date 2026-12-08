@@ -385,6 +385,48 @@ func hasCallControl(_ w: AXUIElement, budget: Int = 1500) -> Bool {
 
 func isMeetTitle(_ t: String) -> Bool { t.range(of: #"\bMeet\b"#, options: .regularExpression) != nil }
 
+/// Detect the Tencent meeting toolbar without sending the tree or any meeting text back to Electron.
+func tencentRoom(leave: Set<String>, inCall: Set<String>) -> Bool? {
+  let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.tencent.meeting")
+  guard !apps.isEmpty else { return false }
+  guard AXIsProcessTrusted() else { return nil }
+  let end = ProcessInfo.processInfo.systemUptime + 1.5
+  var unreadable = false
+  for process in apps.prefix(2) {
+    let app = AXUIElementCreateApplication(process.processIdentifier)
+    AXUIElementSetMessagingTimeout(app, 0.15)
+    guard let windows = axAttr(app, kAXWindowsAttribute) as? [AXUIElement] else {
+      unreadable = true
+      continue
+    }
+    for window in windows.prefix(5) {
+      if (axAttr(window, kAXMinimizedAttribute) as? Bool) == true {
+        unreadable = true
+        continue
+      }
+      var nodes = [window], at = 0, foundLeave = false, foundCall = false
+      while at < nodes.count && at < 350 {
+        if ProcessInfo.processInfo.systemUptime >= end { return nil }
+        let node = nodes[at]
+        at += 1
+        let role = axText(axAttr(node, kAXRoleAttribute)) ?? ""
+        if ["AXButton", "AXMenuItem", "AXCheckBox", "AXPopUpButton", "AXMenuButton"].contains(role) {
+          for attr in [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute] {
+            let value = (axText(axAttr(node, attr)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let label = value.components(separatedBy: CharacterSet(charactersIn: "(（")).first?.trimmingCharacters(in: .whitespaces) ?? value
+            foundLeave = foundLeave || leave.contains(label)
+            foundCall = foundCall || inCall.contains(label)
+          }
+          if foundLeave && foundCall { return true }
+        }
+        nodes.append(contentsOf: ((axAttr(node, kAXChildrenAttribute) as? [AXUIElement]) ?? []).prefix(350 - min(nodes.count, 350)))
+      }
+      if at >= 350 || foundCall { unreadable = true }
+    }
+  }
+  return unreadable ? nil : false
+}
+
 /// The call windows, and the tab title when the one window was chosen by it because its accessibility title does not say Meet (Ardia's is "Ardia").
 func callWindows(_ app: AXUIElement, _ id: String) -> (wins: [AXUIElement], tab: String?) {
   let all = (axAttr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
@@ -682,6 +724,10 @@ case "mic-watch":
   watchMic()
 case "running-apps":
   out(args.dropFirst().filter(running))
+case "tencent-room":
+  guard args.count == 3 else { fail("tencent-room LEAVE_LABELS MEETING_LABELS") }
+  let found = tencentRoom(leave: Set(args[1].components(separatedBy: "|")), inCall: Set(args[2].components(separatedBy: "|")))
+  out(["inMeeting": found as Any? ?? NSNull()])
 case "browser-title":
   guard args.count >= 2 else { fail("browser-title BUNDLE_ID") }
   out(["title": browserTitle(args[1]) as Any? ?? NSNull()])

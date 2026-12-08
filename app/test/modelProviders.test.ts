@@ -70,6 +70,45 @@ it('does not repeatedly prompt for a denied keychain read and allows an explicit
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+it('keeps the microphone transcript when DashScope finds no words on the system track', async () => {
+  const send = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ code: 'CLIENT_ERROR', message: 'ASR_RESPONSE_HAVE_NO_WORDS' }, { status: 400 }))
+    .mockResolvedValueOnce(Response.json({ output: { sentence: { begin_time: 200, end_time: 900, text: '测试成功。' } } }))
+  vi.stubGlobal('fetch', send)
+  const audio = async function* (level: number) { yield new Float32Array(16_000).fill(level) }
+
+  await expect(externalTranscript('meeting', { them: audio(0.0001), me: audio(0.02) }, model)).resolves.toMatchObject([
+    { track: 'me', startMs: 200, endMs: 900, text: '测试成功。' },
+  ])
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+it('rejects other DashScope client errors', async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ code: 'CLIENT_ERROR', message: 'Invalid audio format' }, { status: 400 }))
+  vi.stubGlobal('fetch', send)
+  const audio = (async function* () { yield new Float32Array(16_000).fill(0.02) })()
+
+  await expect(externalTranscript('meeting', { them: audio }, model)).rejects.toMatchObject({ reason: 'unsupported', status: 400 })
+})
+
+it('continues through a speechless middle chunk without changing later timestamps', async () => {
+  const recognized = (text: string, begin_time: number) =>
+    Response.json({ output: { sentence: { begin_time, end_time: begin_time + 350, text } } })
+  const send = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(recognized('第一句。', 500))
+    .mockResolvedValueOnce(Response.json({ code: 'CLIENT_ERROR', message: 'ASR_RESPONSE_HAVE_NO_WORDS' }, { status: 400 }))
+    .mockResolvedValueOnce(recognized('继续转录。', 12_400))
+  vi.stubGlobal('fetch', send)
+  const audio = (async function* () {
+    for (let s = 0; s < 350; s += 10) yield new Float32Array(160_000).fill(0.001)
+  })()
+  await expect(externalTranscript('meeting', { them: audio }, model)).resolves.toMatchObject([
+    { startMs: 500, text: '第一句。' },
+    { startMs: 348_400, text: '继续转录。' },
+  ])
+  expect(send).toHaveBeenCalledTimes(3)
+})
+
 it('keeps Qwen speaker groups stable across windows when IDs change', async () => {
   const turn = (speaker_id: number, begin_time: number, end_time: number, text: string) => ({ speaker_id, begin_time, end_time, text })
   const reply = (sentences: ReturnType<typeof turn>[]) => Response.json({ output: { text: sentences.map(s => s.text).join(' '), sentences } })

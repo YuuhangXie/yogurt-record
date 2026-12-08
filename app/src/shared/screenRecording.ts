@@ -7,6 +7,8 @@ export type ScreenSourceKind = 'screen' | 'window'
 export type ScreenSource = { id: string; name: string; thumbnail: string }
 export type ScreenRecordingState = { id: string; state: 'pause' | 'resume' | 'stop' }
 export type ScreenRecordingApi = {
+  takeOpenRequest(): Promise<boolean>
+  onOpenRequest(cb: () => void): () => void
   sources(kind: ScreenSourceKind): Promise<ScreenSource[]>
   select(id: string): Promise<boolean>
   begin(folderId?: string): Promise<string | null>

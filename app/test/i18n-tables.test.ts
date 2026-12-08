@@ -8,6 +8,10 @@ import { i18nKeys } from '../scripts/i18n-keys.mjs'
 const keys: string[] = i18nKeys()
 // Yogurt Record's model settings, transcript editor and update channels ship in English and Chinese.
 const englishFallback = new Set([
+  "Record audio only",
+  "Record screen and audio",
+  "Record this meeting?",
+  "Tencent Meeting",
   "Beta includes new stable and beta releases.",
   "Beta releases",
   "Check for updates automatically",

@@ -4,6 +4,7 @@ import { Watcher } from '../src/main/watch'
 import type { Reading } from '../src/main/detectSignals'
 import type { Meeting } from '../src/main/store'
 import type { CalEvent } from '../src/main/calendar'
+import { TENCENT_MEETING, TENCENT_ROOM_KEY } from '../src/main/tencentMeeting'
 
 const MIN = 60_000
 const zoom = { bundleId: 'us.zoom.xos', name: 'zoom.us' }
@@ -36,6 +37,44 @@ beforeEach(() => {
 })
 
 describe('start cards', () => {
+  it('offers a muted Tencent room once, ignores an unreadable window, and offers again after a confirmed exit', async () => {
+    const readRoom = async (tencentRoom: boolean | undefined, after = 0) => {
+      reading = { micApps: [], events: [], tencentRoom }
+      clock += after
+      await w.tick()
+    }
+    await readRoom(false)
+    expect(log).toEqual([])
+    await readRoom(true, 3000)
+    expect(w.onCall()).toBe(true)
+    w.dismiss(TENCENT_ROOM_KEY)
+    await readRoom(undefined, 60_000)
+    await readRoom(false, 3000)
+    await readRoom(true, 3000)
+    expect(log).toEqual(['offer:' + TENCENT_ROOM_KEY])
+    await readRoom(false, 3000)
+    await readRoom(false, 9000)
+    expect(w.onCall()).toBe(false)
+    await readRoom(true, 3000)
+    expect(log).toEqual(['offer:' + TENCENT_ROOM_KEY, 'offer:' + TENCENT_ROOM_KEY])
+  })
+
+  it('uses the Tencent room for binding without treating a hidden toolbar as a hang-up', async () => {
+    w = autoWatcher()
+    active = meeting({ app: TENCENT_MEETING })
+    reading = { micApps: [], events: [], tencentRoom: true }
+    await w.tick()
+    reading.tencentRoom = undefined
+    clock += 2 * MIN
+    silent = 2 * MIN
+    await w.tick()
+    expect(log).toEqual([])
+    reading.tencentRoom = false
+    await w.tick()
+    clock += 9000
+    await w.tick()
+    expect(log).toEqual([])
+  })
   // A real call: Zoom lets go of the mic for a few seconds when someone switches headsets or toggles mute, and the
   // calendar event can end while the call goes on. None of that is a new call: one offer per call, never a stream of them.
   it('a mic blip in the middle of a call neither takes the card down nor offers again', async () => {

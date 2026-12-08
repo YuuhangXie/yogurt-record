@@ -79,8 +79,8 @@ function record(id: string, stream: MediaStream) {
   }
 }
 
-export function ScreenRecordingDialog({ folderId, onClose }: { folderId?: string; onClose: () => void }) {
-  const [kind, setKind] = useState<ScreenSourceKind>('screen')
+export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClose }: { folderId?: string; initialKind?: ScreenSourceKind; onClose: () => void }) {
+  const [kind, setKind] = useState(initialKind)
   const [sources, setSources] = useState<ScreenSource[]>()
   const [selected, setSelected] = useState('')
   const [busy, setBusy] = useState(false)
@@ -160,11 +160,20 @@ export function openScreenRecording(folderId?: string) {
 }
 
 export function ScreenRecordingHost() {
-  const [request, setRequest] = useState<{ folderId?: string }>()
+  const [request, setRequest] = useState<{ folderId?: string; initialKind?: ScreenSourceKind }>()
   useEffect(() => {
+    let mounted = true
     const open = (e: Event) => setRequest((e as CustomEvent<{ folderId?: string }>).detail)
+    const openFromPrompt = () => {
+      void window.yogurt.screenRecording.takeOpenRequest().then(open => {
+        if (open && mounted) setRequest({ initialKind: 'window' })
+      }).catch(() => {})
+    }
     document.addEventListener('screen-recording-open', open)
-    return () => document.removeEventListener('screen-recording-open', open)
+    const off = window.yogurt.screenRecording.onOpenRequest(openFromPrompt)
+    // StrictMode can replay mounting before an IPC reply arrives.
+    queueMicrotask(() => { if (mounted) openFromPrompt() })
+    return () => { mounted = false; off(); document.removeEventListener('screen-recording-open', open) }
   }, [])
-  return request ? <ScreenRecordingDialog folderId={request.folderId} onClose={() => setRequest(undefined)} /> : null
+  return request ? <ScreenRecordingDialog key={request.initialKind ?? 'manual'} {...request} onClose={() => setRequest(undefined)} /> : null
 }

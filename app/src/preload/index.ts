@@ -138,6 +138,12 @@ const api: YogurtApi = {
     },
   },
   screenRecording: {
+    takeOpenRequest: () => ipcRenderer.invoke('screen-recording:take-open'),
+    onOpenRequest: cb => {
+      const receive = () => cb()
+      ipcRenderer.on('screen-recording:open', receive)
+      return () => ipcRenderer.off('screen-recording:open', receive)
+    },
     sources: (kind) => ipcRenderer.invoke('screen-recording:sources', kind),
     select: (id) => ipcRenderer.invoke('screen-recording:select', id),
     begin: (folderId) => ipcRenderer.invoke('screen-recording:begin', folderId),

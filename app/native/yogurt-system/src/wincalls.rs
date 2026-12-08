@@ -123,6 +123,89 @@ fn node(el: &IUIAutomationElement, depth: usize, budget: &mut i32) -> Value {
     Value::Object(n)
 }
 
+/// The Tencent toolbar is present in the room, even if the user joined muted.
+pub fn tencent_room(leave: &str, in_call: &str) -> Option<bool> {
+    let procs = crate::win::processes();
+    let is_tencent = |pid| {
+        procs.get(&pid).is_some_and(|p| {
+            matches!(parse::exe_id(&p.exe).as_str(), "wemeetapp.exe" | "tencentmeeting.exe")
+        })
+    };
+    let windows: Vec<u64> = crate::win::top_windows()
+        .into_iter()
+        .filter_map(|(hwnd, pid, _)| is_tencent(pid).then_some(hwnd))
+        .collect();
+    if windows.is_empty() {
+        return Some(false);
+    }
+    let uia = Uia::new().ok()?;
+    let leave: Vec<&str> = leave.split('|').collect();
+    let in_call: Vec<&str> = in_call.split('|').collect();
+    let mut unreadable = false;
+    for hwnd in windows.into_iter().take(MAX_WINDOWS) {
+        if crate::win::out_of_sight(hwnd) {
+            unreadable = true;
+            continue;
+        }
+        let Some(tree) = uia.tree(hwnd) else {
+            unreadable = true;
+            continue;
+        };
+        let mut found = (false, false);
+        meeting_controls(&tree, &leave, &in_call, &mut found);
+        if found.0 && found.1 {
+            return Some(true);
+        }
+        unreadable |= found.1;
+    }
+    if unreadable { None } else { Some(false) }
+}
+
+fn meeting_controls(tree: &Value, leave: &[&str], in_call: &[&str], found: &mut (bool, bool)) {
+    if matches!(tree["r"].as_str(), Some("button" | "push button" | "toggle button" | "check box" | "menu item")) {
+        for key in ["t", "d"] {
+            if let Some(value) = tree[key].as_str() {
+                let value = value.trim().to_lowercase();
+                let label = value.split(['(', '（']).next().unwrap_or(&value).trim();
+                found.0 |= leave.contains(&label);
+                found.1 |= in_call.contains(&label);
+            }
+        }
+    }
+    if found.0 && found.1 {
+        return;
+    }
+    if let Some(children) = tree["k"].as_array() {
+        for child in children {
+            meeting_controls(child, leave, in_call, found);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tencent_tests {
+    use super::*;
+
+    #[test]
+    fn requires_an_in_call_toolbar_in_the_same_window() {
+        let labels = ["离开会议", "leave meeting"];
+        let actions = ["成员", "share screen"];
+        let mut waiting = (false, false);
+        meeting_controls(&json!({"r": "window", "k": [
+            {"r": "push button", "t": "离开会议"},
+            {"r": "static", "t": "成员"}
+        ]}), &labels, &actions, &mut waiting);
+        assert_eq!(waiting, (true, false));
+
+        let mut joined_muted = (false, false);
+        meeting_controls(&json!({"r": "window", "k": [
+            {"r": "push button", "t": "离开会议"},
+            {"r": "push button", "t": "成员（3）"}
+        ]}), &labels, &actions, &mut joined_muted);
+        assert_eq!(joined_muted, (true, true));
+    }
+}
+
 /// The watch: read the apps asked about every `every_ms`, until Yogurt closes stdin (or dies, which closes it too)
 pub fn watch(every_ms: u64, ids: &[String]) -> ! {
     std::thread::spawn(|| {

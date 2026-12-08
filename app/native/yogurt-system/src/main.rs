@@ -51,6 +51,13 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("mic-apps") => out(parse::apps_json(&os::mic_apps())),
         Some("running-apps") => out(json!(os::running_apps(&args[1..]))),
+        #[cfg(windows)]
+        Some("tencent-room") => {
+            if args.len() != 3 {
+                fail("tencent-room LEAVE_LABELS MEETING_LABELS")
+            }
+            out(json!({"inMeeting": wincalls::tencent_room(&args[1], &args[2])}))
+        }
         Some("browser-title") => {
             if args.len() < 2 {
                 fail("browser-title APP_ID")

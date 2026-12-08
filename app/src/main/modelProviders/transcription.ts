@@ -5,7 +5,7 @@ import type { Track } from '../capture'
 import type { Segment } from '../store'
 import { joinSaid } from '../../shared/said'
 import { withoutTranscriptCopies } from '../../shared/transcriptCopies'
-import { providerEvents } from './http'
+import { isDashScopeNoWords, providerEvents } from './http'
 import { ProviderError, type ExternalModel } from './preferences'
 
 const RATE = 16_000
@@ -51,6 +51,7 @@ export async function cloudSpeech(model: ExternalModel, samples: Float32Array, r
     return [{ ...line, words: [], speaker }]
   })
   for await (const event of events) {
+    if (isDashScopeNoWords(event)) return turns(false)
     const result = event as SpeechReply | null
     if (result?.code) throw new ProviderError('unsupported')
     const output = result?.output
