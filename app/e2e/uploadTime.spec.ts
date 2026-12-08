@@ -56,6 +56,8 @@ test('a locally transcribed upload exposes speaker editing without reopening the
     await page.getByTestId('speaker-group-settings').click({ timeout: 30_000 })
     const groups = page.getByRole('dialog', { name: 'Speaker groups' })
     await expect(groups.getByLabel('Expected speakers')).toHaveValue('3')
-    await expect(page.getByRole('button', { name: /Edit transcript line at/ }).first()).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.getByTestId('transcript-review-toggle').click()
+    await expect(page.getByTestId('transcript-review-edit').first()).toBeVisible()
   } finally { await app.close() }
 })

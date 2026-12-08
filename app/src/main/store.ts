@@ -93,6 +93,11 @@ const draftLine = (s: Omit<Segment, 'id'>) => ({ ...s, speaker: segmentSpeaker(s
 export const readDraftLines = (payload: unknown): Omit<Segment, 'id'>[] => JSON.parse(String(payload)).map(draftLine)
 
 type Correction = { segment_id: number; original_text: string; replacement: string | null; speaker_set: number; speaker: string | null }
+type TranscriptChange = {
+  id: number
+  before: { text: string; speaker: string | null; correction?: Correction }
+  after: { text: string; speaker: string | null }
+}
 const anchorText = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, '')
 export class TranscriptCorrectionConflict extends Error {}
 
@@ -224,6 +229,7 @@ function companionTables(db: DatabaseSync) {
 export class Store {
   /** public only so tests can poke at tables */
   readonly db: DatabaseSync
+  private transcriptHistory: Array<{ meetingId: string; changes: TranscriptChange[] }> = []
   constructor(file: string) {
     this.db = new DatabaseSync(file)
     this.db.exec(`
@@ -694,18 +700,26 @@ export class Store {
     } catch (e) { this.db.exec('ROLLBACK'); throw e }
   }
 
-  editTranscript(id: string, edit: TranscriptEdit): TranscriptEditResult {
+  private transcriptEditable(id: string): boolean {
     const meeting = this.meeting(id)
-    if (!meeting || meeting.trashedAt != null || meeting.state === 'recording' || transcriptionBusy(meeting.transcriptionState)) return 'unavailable'
-    if (!edit || !Number.isSafeInteger(edit.segmentId) || !['line', 'rename', 'merge'].includes(edit.kind)) return 'invalid'
+    return !!meeting && meeting.trashedAt == null && meeting.state !== 'recording' && !transcriptionBusy(meeting.transcriptionState)
+  }
+
+  editTranscript(id: string, edit: TranscriptEdit): TranscriptEditResult {
+    if (!this.transcriptEditable(id)) return 'unavailable'
+    if (!edit || !Number.isSafeInteger(edit.segmentId) || !['line', 'text', 'assign', 'rename', 'merge'].includes(edit.kind)) return 'invalid'
     const row = this.db.prepare('SELECT * FROM segments WHERE meeting_id=? AND id=? AND hidden=0').get(id, edit.segmentId)
     if (!row) return 'unavailable'
     const anchor = toSegment(row)
-    const speaker = segmentSpeaker(edit.speaker)
-    if (speaker === null && (edit.kind !== 'line' || edit.speaker !== null)) return 'invalid'
-    if (edit.kind === 'line' && (typeof edit.text !== 'string' || !edit.text.trim() || edit.text.length > 20_000)) return 'invalid'
+    const wholeGroup = edit.kind === 'rename' || edit.kind === 'merge'
+    const speaker = edit.kind === 'text' ? anchor.speaker : segmentSpeaker(edit.speaker)
+    if (edit.kind !== 'text' && speaker === null && (wholeGroup || edit.speaker !== null)) return 'invalid'
+    const changesText = edit.kind === 'line' || edit.kind === 'text'
+    if (changesText && (typeof edit.text !== 'string' || !edit.text.trim() || edit.text.length > 20_000)) return 'invalid'
+    if (edit.kind === 'text' && anchor.text !== edit.previousText) return 'conflict'
+    if ('previousSpeaker' in edit && anchor.speaker !== edit.previousSpeaker) return 'conflict'
     let lines: Segment[]
-    if (edit.kind === 'line') {
+    if (!wholeGroup) {
       // Older providers sometimes saved several copies of this same utterance. An edit must not reveal those copies.
       lines = this.db.prepare(`SELECT * FROM segments WHERE meeting_id=? AND track=? AND speaker IS ? AND text=?
         AND hidden=0 AND end_ms=? AND start_ms BETWEEN ? AND ?`).all(id, anchor.track, anchor.speaker, anchor.text, anchor.endMs, anchor.startMs - 40, anchor.startMs + 40).map(toSegment)
@@ -715,24 +729,64 @@ export class Store {
       if (edit.kind === 'rename' && exists) return 'name-exists'
       if (edit.kind === 'merge' && !exists) return 'invalid'
       lines = this.db.prepare('SELECT * FROM segments WHERE meeting_id=? AND track=? AND speaker IS ? AND hidden=0').all(id, anchor.track, anchor.speaker).map(toSegment)
+      if (edit.expectedCount !== undefined && lines.length !== edit.expectedCount) return 'conflict'
     }
     const existing = this.db.prepare('SELECT * FROM transcript_corrections WHERE segment_id=?')
     const save = this.db.prepare('INSERT OR REPLACE INTO transcript_corrections VALUES (?,?,?,?,?)')
     const update = this.db.prepare('UPDATE segments SET text=?, speaker=? WHERE id=?')
+    const changes: TranscriptChange[] = []
     this.db.exec('BEGIN')
     try {
       for (const line of lines) {
         const partial = existing.get(line.id) as Correction | undefined
-        const text = edit.kind === 'line' ? edit.text.trim() : line.text
+        const text = changesText ? edit.text.trim() : line.text
         if (text === line.text && speaker === line.speaker) continue
         const originalText = partial?.original_text ?? line.text
         const speakerSet = Number(speaker !== line.speaker || !!partial?.speaker_set)
         save.run(line.id, originalText, text !== originalText ? text : null, speakerSet, speaker)
         update.run(text, speaker, line.id)
+        changes.push({ id: line.id, before: { text: line.text, speaker: line.speaker, correction: partial }, after: { text, speaker } })
+      }
+      if (changes.length) this.db.prepare("UPDATE library_sources SET signature='' WHERE meeting_id=?").run(id)
+      this.db.exec('COMMIT')
+    } catch (error) { this.db.exec('ROLLBACK'); throw error }
+    if (changes.length) {
+      this.transcriptHistory.push({ meetingId: id, changes })
+      if (this.transcriptHistory.length > 30) this.transcriptHistory.shift()
+    }
+    return 'saved'
+  }
+
+  canUndoTranscript(id: string): boolean {
+    return this.transcriptEditable(id) && this.transcriptHistory.some(op => op.meetingId === id)
+  }
+
+  undoTranscriptEdit(id: string): TranscriptEditResult {
+    if (!this.transcriptEditable(id)) return 'unavailable'
+    const index = this.transcriptHistory.map(op => op.meetingId).lastIndexOf(id)
+    if (index < 0) return 'unavailable'
+    const { changes } = this.transcriptHistory[index]
+    const current = this.db.prepare('SELECT 1 FROM segments WHERE id=? AND meeting_id=? AND text=? AND speaker IS ? AND hidden=0')
+    const update = this.db.prepare('UPDATE segments SET text=?, speaker=? WHERE id=?')
+    const save = this.db.prepare('INSERT OR REPLACE INTO transcript_corrections VALUES (?,?,?,?,?)')
+    const discard = this.db.prepare('DELETE FROM transcript_corrections WHERE segment_id=?')
+    this.db.exec('BEGIN')
+    try {
+      if (changes.some(({ id: segment, after }) => !current.get(segment, id, after.text, after.speaker))) {
+        this.db.exec('ROLLBACK')
+        this.transcriptHistory = this.transcriptHistory.filter(op => op.meetingId !== id)
+        return 'conflict'
+      }
+      for (const { id: segment, before } of changes) {
+        update.run(before.text, before.speaker, segment)
+        const c = before.correction
+        if (c) save.run(c.segment_id, c.original_text, c.replacement, c.speaker_set, c.speaker)
+        else discard.run(segment)
       }
       this.db.prepare("UPDATE library_sources SET signature='' WHERE meeting_id=?").run(id)
       this.db.exec('COMMIT')
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
+    this.transcriptHistory.splice(index, 1)
     return 'saved'
   }
 

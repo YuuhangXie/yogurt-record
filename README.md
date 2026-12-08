@@ -28,6 +28,7 @@ Choose **Stable releases** or **Beta releases** under **Settings → Updates**. 
 - **Live transcripts.** The default local model turns speech into text as you talk. With a configured Qwen streaming model, the app can show a cloud preview and finalize the transcript and speaker groups after recording.
 - **Microphone control.** In **Settings → Recording → Record microphone**, choose whether new recordings include your microphone. The in-call microphone control also lets you change it during a recording.
 - **Screen and window recording.** On Mac and Windows, use the menu beside **Record** to choose a display or app window. The recording shows the live transcript when the selected transcription mode supports it. Play the saved video with subtitles from the transcript.
+- **Transcript proofreading.** Open **Edit transcript** to correct text in place. Use a timestamp to audition one segment, or use its speaker name to reassign that segment, rename its group, or merge the entire group. Use **Undo** to reverse an edit during the current app session.
 - **Meeting summaries.** Yogurt Record writes up the conversation and any notes you add.
 - **Private by default.** Your audio, transcripts and AI processing stay on your computer.
 - **Free and open source.** You can use Yogurt Record without an account.

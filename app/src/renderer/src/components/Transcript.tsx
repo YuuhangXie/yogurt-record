@@ -8,13 +8,14 @@ import { ScrollFade } from './ScrollFade'
 import { Loading } from './Loading'
 import { useLoadingState } from '../useLoadingState'
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
-import { AudioLines, ArrowDown, Pencil, Users } from './Icons'
+import { AudioLines, ArrowDown, ChevronDown, Pencil, Play, Users } from './Icons'
 import type { Segment, TranscriptPartial } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
 import { useLanguage } from '../i18n'
 import { transcriptRowKey, transcriptSpeaker, bubbles, clock, echoRuns, lineAt, recentRuns, stableKeys, turns, withLive, type LiveSaid } from '../../../shared/transcript'
 import { TranscriptFind } from './TranscriptFind'
-import { TranscriptEditor } from './TranscriptEditor'
+import { TranscriptSpeakerPicker } from './TranscriptSpeakerPicker'
+import { useTranscriptReview } from '../useTranscriptReview'
 import { SpeakerGroups } from './SpeakerGroups'
 import { copyAsShown } from '../transcriptCopy'
 import { Player, type PlayerHandle } from './Player'
@@ -26,7 +27,6 @@ import { afterFinal, joinWords } from '../../../shared/liveWords'
 import { isMine } from '../../../shared/micVoice'
 
 type Line = Omit<Segment, 'id'> & { id?: number; previous?:boolean }
-type EditTarget = `line:${number}` | `speaker:${number}`
 const key = (l: { track: string; startMs: number }) => `${l.track}:${l.startMs}`
 /** this close to the bottom still counts as reading the latest lines */
 const STICK_PX = 24
@@ -201,9 +201,16 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   const timeline = useMemo(() => echoRuns(withLive(allLines, liveSaid)).filter(run => !run.echo), [allLines, liveSaid])
   const lines = useMemo(() => echoRuns(allLines).filter(run => !run.echo).flatMap(run => run.lines), [allLines])
   const [finding, setFinding] = useState(false)
-  const editActions = useRef<Popover.Root.Actions>(null)
   const canEdit = inline && !recording && !processing && savedLines.some(line => line.id && !line.hidden)
-  useEffect(() => { editActions.current?.close() }, [id, canEdit, active])
+  const review = useTranscriptReview(id, canEdit && active)
+  const [speakerSegment, setSpeakerSegment] = useState<number>()
+  const editor = useRef<HTMLTextAreaElement>(null)
+  const caret = useRef<number | undefined>(undefined)
+  useEffect(() => { setSpeakerSegment(undefined) }, [id, canEdit, active])
+  const reviewLines = useMemo(() => lines.flatMap(line => line.id && line.id > 0 && !line.hidden ? [{ ...line, id: line.id }] : []), [lines])
+  const speakerLine = review.editing ? reviewLines.find(line => line.id === speakerSegment) : undefined
+  const matchingTrack = speakerLine ? savedLines.filter(line => line.track === speakerLine.track && !line.hidden) : []
+  const speakerChoices = speakerLine ? [...new Set(matchingTrack.map(line => line.speaker))].filter(name => name !== speakerLine.speaker) : []
   // a long recording draws its latest lines; the earlier ones on request (recentRuns)
   const [showAll, setShowAll] = useState(false)
   useEffect(() => { setFinding(false); setShowAll(false) }, [id])
@@ -227,7 +234,6 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
     return () => { on = false; off(); offMeeting() }
   }, [id, recording, processing])
   const player = useRef<PlayerHandle>(null)
-  const previewLine = useCallback((startMs: number, endMs: number) => player.current?.playFrom(startMs, endMs), [])
   const playable = !processing && tracks.length > 0
   const playbackDock = useRef<HTMLDivElement>(null)
   const [playbackInset, setPlaybackInset] = useState(0)
@@ -259,6 +265,9 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   // follow the newest line while recording, unless they scrolled up to read
   const scrollKey = `transcript/${id}`
   const list = useScrollMemory<HTMLOListElement>(scrollKey, active && loaded)
+  const reviewPosition = useRef<{ key: string; offset: number }>(undefined)
+  const reviewToggle = useRef<HTMLButtonElement>(null)
+  const editingSegment = review.draft?.segmentId
   useLayoutEffect(() => {
     const el = list.current, dock = playbackDock.current
     if (!active || !playable || !el || !dock) return
@@ -292,6 +301,33 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
 
   // playing follows along: the line being played kept comfortably in view, until they scroll it out of sight
   const rowOf = (k?: string) => (k ? list.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(k)}"]`) ?? null : null)
+  const keepReviewPosition = (target?: Line) => {
+    const el = list.current
+    if (!el) return
+    const top = el.getBoundingClientRect().top
+    const row = target ? rowOf(key(target)) : Array.from(el.querySelectorAll<HTMLElement>('[data-key]'))
+      .find(line => line.getBoundingClientRect().bottom > top)
+    reviewPosition.current = row?.dataset.key ? { key: row.dataset.key, offset: row.getBoundingClientRect().top - top } : undefined
+  }
+  useLayoutEffect(() => {
+    const pos = reviewPosition.current, el = list.current
+    reviewPosition.current = undefined
+    const row = rowOf(pos?.key)
+    if (el && row && pos) {
+      visibility.current?.programmatic()
+      el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - pos.offset
+    }
+  }, [review.editing])
+  useLayoutEffect(() => {
+    if (!review.editing || !editingSegment || !editor.current) return
+    const field = editor.current
+    field.focus({ preventScroll: true })
+    const offset = caret.current ?? field.value.length
+    field.setSelectionRange(offset, offset)
+    caret.current = undefined
+    visibility.current?.programmatic()
+    field.scrollIntoView({ block: 'nearest' })
+  }, [review.editing, editingSegment])
   const [audioOn, setAudioOn] = useState(false)
   const following = useRef(true)
   /** where the line being played went while they looked elsewhere, for Back to playing */
@@ -311,7 +347,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   }
   const showPlaying = (always: boolean) => {
     const el = list.current, row = rowOf(shownKeyRef.current)
-    if (finding || !el || !row || (!always && performance.now() - handsOn.current < HANDS_OFF_MS)) return
+    if (review.editing || finding || !el || !row || (!always && performance.now() - handsOn.current < HANDS_OFF_MS)) return
     const { row: r, view } = measure(row)
     const to = followTarget(r, view, always)
     if (to === null || !ours.current && Math.abs(to - el.scrollTop) < 2) return
@@ -421,22 +457,41 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
     </Popover.Portal>
   </Popover.Root>
 
-  const render = (payload?: EditTarget) => {
-    const [mode, segmentId] = payload?.split(':') ?? []
-    const editedLine = canEdit && payload ? savedLines.find(line => line.id === Number(segmentId) && !line.hidden) : undefined
-    const editorSpeakers = editedLine ? [...new Set(savedLines.filter(line => line.track === editedLine.track && !line.hidden).map(line => line.speaker))] : []
-    return (
+  function startReview(line?: Line) {
+    keepReviewPosition(line)
+    theirs()
+    review.start()
+    if (line?.id) setSpeakerSegment(line.id)
+  }
+
+  async function finishReview() {
+    keepReviewPosition()
+    if (await review.finish()) {
+      setSpeakerSegment(undefined)
+      reviewToggle.current?.focus({ preventScroll: true })
+    } else reviewPosition.current = undefined
+  }
+
+  function editText(line: Segment, event: MouseEvent<HTMLButtonElement>) {
+    const hit = event.detail ? document.caretRangeFromPoint(event.clientX, event.clientY) : null
+    caret.current = hit?.startContainer.nodeType === Node.TEXT_NODE && event.currentTarget.contains(hit.startContainer) ? hit.startOffset : undefined
+    void review.editText(line).then(ok => { if (ok) setSpeakerSegment(undefined) })
+  }
+
+  return (
     <Surface style={{ '--playback-inset': `${playbackInset}px` } as CSSProperties} data-testid="transcript-panel" aria-label={t('Transcript')} onKeyDown={(e) => { if (!inline && e.key === 'Escape') { e.stopPropagation(); onClose?.() } }}
       className={inline ? 'transcript-inline' : 'chat-in pointer-events-auto absolute inset-x-0 bottom-1 z-20 mx-auto flex h-[min(44vh,480px)] w-[min(720px,calc(100%-48px))] flex-col rounded-xl border border-line bg-float shadow-[var(--shadow)]'}>
       <TranscriptFind key={id} lines={lines} list={list} active={active} playbackInset={playbackInset} beforeScroll={() => visibility.current?.programmatic()} onFinding={find} toolbar={toolbar} controls={groupSettings} onClose={!inline ? onClose : undefined} />
-      {editedLine?.id && <Popover.Portal>
-        <Popover.Positioner side="top" align="start" sideOffset={6} collisionPadding={12} positionMethod="fixed" className="transcript-edit-positioner">
-          <Popover.Popup className={`menu-entry transcript-edit-popup${mode === 'line' ? ' transcript-line-popup' : ''}`} aria-label={mode === 'speaker' ? t('Speaker group') : t('Edit transcript')}>
-            <TranscriptEditor key={payload} mode={mode === 'speaker' ? 'speaker' : 'line'} line={{ ...editedLine, id: editedLine.id }} speakers={editorSpeakers}
-              onPreview={previewLine} onSave={edit => window.yogurt.transcript.edit(id, edit)} onClose={() => editActions.current?.close()} />
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>}
+      {canEdit && active && <div className="transcript-review-toolbar" role="group" aria-label={t('Edit transcript')}>
+        <button ref={reviewToggle} type="button" data-testid="transcript-review-toggle" className={`workspace-button${review.editing ? ' primary' : ''}`}
+          onClick={() => { if (review.editing) void finishReview(); else startReview() }}>
+          {!review.editing && <Pencil size={14} aria-hidden="true" />}
+          {review.editing ? t('Finish proofreading') : t('Edit transcript')}
+        </button>
+        {review.undoable && <button type="button" data-testid="transcript-review-undo" className="ghost-btn" onClick={() => void review.undo()}>{t('Undo')}</button>}
+        {review.message && <p className={`settings-description${review.message.error ? ' text-danger' : ''}`}
+          role={review.message.error ? 'alert' : 'status'}>{review.message.text}</p>}
+      </div>}
       <div className="transcript-scroll-wrap relative flex min-h-0 flex-1 flex-col">
         <ScrollFade enabled={active && loaded}><ol id="transcript-lines" data-loaded={loaded} data-loading-phase={loadingPhase} data-testid="transcript" data-replacing={replacing&&processing} ref={list} onScroll={onScroll} onWheel={theirs} onTouchStart={theirs} onPointerDown={theirs} onKeyDownCapture={theirs} onKeyDown={onKeyDown} onCopy={copyAsShown} className="loading-content transcript-loading-content flex flex-1 flex-col gap-2 overflow-y-auto px-4 pb-4 pt-2 text-sm leading-[1.55]">
           {!empty && noticeContent && <li className="transcription-notice-slot">{noticeContent}</li>}
@@ -451,7 +506,44 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
             </div>
           </li>}
           {drawn.earlier > 0 && <li className="flex justify-center"><button data-testid="transcript-earlier" onClick={() => { visibility.current?.programmatic(); stick.current = false; setShowAll(true) }} className="ghost-btn">{t('Show earlier lines')}</button></li>}
-          {drawn.runs.map(run => <Fragment key={run.rowKey}>
+          {review.editing ? reviewLines.map(line => {
+            const k = key(line), time = clock(line.startMs)
+            const draft = review.draft?.segmentId === line.id ? review.draft : null
+            const name = who(line)
+            return <li key={line.id} data-key={k} data-playing={k === shownKey || undefined} className="transcript-review-row"
+              data-testid="transcript-review-row">
+              <div className="transcript-review-meta">
+                {playable ? <button type="button" className="ghost-btn transcript-review-time" data-testid="transcript-review-listen"
+                  aria-label={t('Listen to segment at {time}', { time })}
+                  onClick={() => player.current?.playFrom(line.startMs, line.endMs)}>
+                  <Play size={14} aria-hidden="true" /> <time>{time}</time>
+                </button> : <time className="transcript-review-time">{time}</time>}
+                <button type="button" className="ghost-btn line-who transcript-review-speaker" data-testid="transcript-who"
+                  data-folder-color={line.speakerColor === undefined ? undefined : SPEAKER_COLORS[line.speakerColor]}
+                  aria-expanded={speakerLine?.id === line.id} onClick={() => setSpeakerSegment(speakerLine?.id === line.id ? undefined : line.id)}>
+                  {name}<ChevronDown size={12} aria-hidden="true" />
+                </button>
+              </div>
+              {draft ? <textarea ref={editor} className="transcript-review-input" data-testid="transcript-review-input" aria-label={t('Transcript text')}
+                defaultValue={draft.text} maxLength={20_000} rows={2} readOnly={review.busy}
+                onChange={e => review.type(e.currentTarget.value)} onBlur={() => void review.saveText()} onKeyDown={e => {
+                  if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+                  if (e.key === 'Escape') {
+                    e.preventDefault(); e.stopPropagation()
+                    review.cancelText()
+                    requestAnimationFrame(() => list.current?.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(k)}"] .transcript-review-text`)?.focus({ preventScroll: true }))
+                  } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault(); void review.saveText()
+                  }
+                }} /> : <button type="button" className="transcript-review-text" data-testid="transcript-review-edit"
+                  aria-label={`${t('Edit transcript line at {time}', { time })} · ${line.text}`} onClick={e => editText(line, e)}>
+                <span data-testid="transcript-text">{line.text}</span>
+              </button>}
+              {speakerLine?.id === line.id && <TranscriptSpeakerPicker key={line.id} line={line} choices={speakerChoices}
+                count={matchingTrack.filter(item => item.speaker === line.speaker).length}
+                busy={review.busy} onSave={review.changeSpeaker} onClose={() => setSpeakerSegment(undefined)} />}
+            </li>
+          }) : drawn.runs.map(run => <Fragment key={run.rowKey}>
             {turns(run.lines).map((turn, i, groups) => {
             // the person's own lines; another voice in a room (told apart on the mic) is drawn like the other side of a call
             const first = turn[0], me = isMine(first)
@@ -463,10 +555,10 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
                 {/* the other side's name heads their turn; the mic's side needs none, its bubbles sit at the end */}
                 <p className={me ? 'sr-only' : 'turn-head flex items-baseline gap-2 px-1 text-xs'}>
                   {canEdit && !me && !('live' in first) && first.id && first.id > 0
-                    ? <Popover.Trigger payload={`speaker:${first.id}`} data-testid="transcript-who" data-color={color}
+                    ? <button type="button" data-testid="transcript-who" data-color={color}
                         data-folder-color={color === undefined ? undefined : SPEAKER_COLORS[color]}
                         className="line-who transcript-speaker-trigger font-medium text-muted name-in"
-                        title={t('Rename or merge {speaker}', { speaker: who(first) })}>{who(first)}</Popover.Trigger>
+                        onClick={() => startReview(first)}>{who(first)}</button>
                     : <span data-testid="transcript-who" data-color={color} data-folder-color={color === undefined ? undefined : SPEAKER_COLORS[color]} className={`line-who font-medium ${me ? '' : 'text-muted'} ${named ? 'name-in' : 'invisible'}`}>{who(first)}</span>}
                   <time className="turn-time tabular-nums text-muted">{clock(first.startMs)}</time>
                 </p>
@@ -479,8 +571,6 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
                         <Fragment key={k}>{i > 0 && ' '}
                           <Row line={x} focused={k === focusedKey} name={who(x)}
                             playing={k === shownKey} playable={playable} focusable={k === tabKey} arrived={!x.previous&&live.current.has(k) ? (previewed(x) ? 'settle' : 'fade') : null} onPlay={onPlay} onFocusLine={setFocusKey} />
-                          {canEdit && x.id && x.id > 0 && <span className="transcript-edit-anchor"><Popover.Trigger payload={`line:${x.id}`} className="ghost-btn transcript-line-edit"
-                            aria-label={t('Edit transcript line at {time}', { time: clock(x.startMs) })} title={t('Edit this line')}><Pencil size={15} aria-hidden="true" /></Popover.Trigger></span>}
                         </Fragment>
                       )
                     })}
@@ -495,7 +585,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
             <ArrowDown size={12} aria-hidden="true" />{t('Latest')}
           </button>
         )}
-        {!recording && audioOn && away && shownKey && !finding && (
+        {!review.editing && !recording && audioOn && away && shownKey && !finding && (
           <button data-testid="transcript-follow" onClick={backToPlaying} className="workspace-button absolute bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2">
             <ArrowDown size={12} aria-hidden="true" className="follow-arrow" data-up={away === 'up'} />{t('Back to playing')}
           </button>
@@ -508,7 +598,5 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
         row?.scrollIntoView({ block: 'center' })
       } : undefined} onTime={onTime} onPlaying={setAudioOn} onBusy={on => visibility.current?.pin(on)} /></div>}
     </Surface>
-    )
-  }
-  return canEdit ? <Popover.Root<EditTarget> actionsRef={editActions} onOpenChange={open => { if (!open) player.current?.stopPreview() }}>{({ payload }) => render(payload)}</Popover.Root> : render()
+  )
 }

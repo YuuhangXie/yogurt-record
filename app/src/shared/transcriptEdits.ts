@@ -1,8 +1,10 @@
 export type TranscriptEdit =
   | { kind: 'line'; segmentId: number; text: string; speaker: string | null }
-  | { kind: 'rename' | 'merge'; segmentId: number; speaker: string }
+  | { kind: 'text'; segmentId: number; text: string; previousText: string }
+  | { kind: 'assign'; segmentId: number; speaker: string | null; previousSpeaker: string | null }
+  | { kind: 'rename' | 'merge'; segmentId: number; speaker: string; previousSpeaker?: string | null; expectedCount?: number }
 
-export type TranscriptEditResult = 'saved' | 'unavailable' | 'invalid' | 'name-exists' | 'failed'
+export type TranscriptEditResult = 'saved' | 'unavailable' | 'invalid' | 'name-exists' | 'conflict' | 'failed'
 
 export const MAX_EXPECTED_SPEAKERS = 100
 export function validSpeakerCount(value: unknown): value is number | null {
