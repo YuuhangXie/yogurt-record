@@ -25,12 +25,19 @@ test('the update channel is selectable in Chinese and survives an app restart', 
         await window.yogurt.nav.go('/settings')
       })
       const channel = page.getByLabel('更新通道')
+      const modelSource = page.getByLabel('模型下载来源')
+      const mirror = page.getByLabel('应用更新镜像')
       if (change) {
         await channel.selectOption({ label: '正式版' })
         await expect(channel).toHaveValue('stable')
         await channel.selectOption({ label: '测试版' })
+        await modelSource.selectOption('mirror')
+        await mirror.fill('https://updates.example.com/yogurt')
+        await mirror.locator('..').getByRole('button', { name: '保存' }).click()
       }
       await expect(channel).toHaveValue('beta')
+      await expect(modelSource).toHaveValue('mirror')
+      await expect(mirror).toHaveValue('https://updates.example.com/yogurt/')
     } finally { await app.close() }
   }
   try {

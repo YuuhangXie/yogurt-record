@@ -1,9 +1,11 @@
 import { app, BrowserWindow, ipcMain, net, Notification, shell } from 'electron'
+import { dirname, join } from 'node:path'
 import type { AppUpdater } from 'electron-updater'
 import { t } from '../shared/i18n'
 import type { UpdateChannel, UpdateStatus } from '../shared/types'
 import { autoUpdateOn, loadSettings, updateSettings } from './settings'
-import { findReleaseInstaller, type ReleaseInstaller } from './updateReleases'
+import { findMirroredInstaller, findReleaseInstaller, normalizeUpdateMirror, type ReleaseInstaller } from './updateReleases'
+import { downloadInstaller, launchWindowsUpdate, verifyInstaller } from './updateInstall'
 
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
@@ -43,10 +45,23 @@ export function updateBuild(packageJson: string): { disabled: boolean; published
 
 let updater: AppUpdater | undefined
 let installOnQuit = false
+let windowsInstaller: string | undefined
+
+export function cancelUpdateRestart() {
+  installOnQuit = false
+  windowsInstaller = undefined
+}
 
 /** After quit, installs a downloaded version and reopens if that was requested via Settings. */
 export function finishQuit(): void {
-  if (installOnQuit && updater) updater.quitAndInstall(true, true)
+  if (windowsInstaller) {
+    app.once('will-quit', () => {
+      const path = windowsInstaller
+      windowsInstaller = undefined
+      if (path) launchWindowsUpdate(path)
+    })
+    app.quit()
+  } else if (installOnQuit && updater) updater.quitAndInstall(true, true)
   else app.quit()
 }
 
@@ -73,14 +88,23 @@ export async function hookUpdates(d: {
   let next: string | undefined, dismissedVersion: string | undefined
   let installer: ReleaseInstaller | undefined
   let pending: AbortController | undefined
+  let transfer: { controller: AbortController; automatic: boolean } | undefined
+  let recheckAfterTransfer = false
+  let staged: { path: string; installer: ReleaseInstaller } | undefined
+  let installing = false
+  let progress: number | undefined
+  let downloadFailed = false
   let nativeChecking = false
   const selectedChannel = (): UpdateChannel => {
     const saved = loadSettings(d.file).updateChannel
     return saved === 'stable' || saved === 'beta' ? saved : runningVersion.includes('-beta.') ? 'beta' : 'stable'
   }
   const status = (): UpdateStatus => {
-    const on = autoUpdateOn(loadSettings(d.file))
-    return { version: runningVersion, available: d.available || !!d.fake, on, channel: selectedChannel(), state, next, dismissed: !!next && next === dismissedVersion }
+    const settings = loadSettings(d.file)
+    return { version: runningVersion, available: d.available || !!d.fake, on: autoUpdateOn(settings), channel: selectedChannel(), state, next,
+      mirror: settings.updateMirror, modelSource: settings.modelDownloadSource ?? 'auto', progress: state === 'downloading' ? progress : undefined,
+      install: state === 'ready' ? staged && d.asset?.endsWith('.dmg') ? 'open' : 'restart' : undefined,
+      downloadFailed, dismissed: !!next && next === dismissedVersion }
   }
   const set = (s: UpdateStatus['state'], version?: string) => {
     state = s
@@ -94,6 +118,9 @@ export async function hookUpdates(d: {
     updateSettings(d.file, { autoUpdate: on ? undefined : false })
     // off means off: a version that already downloaded doesn't install on quit either (Restart Yogurt still can)
     if (updater) updater.autoInstallOnAppQuit = on
+    if (!on && transfer?.automatic) {
+      transfer.controller.abort()
+    }
     set(state, next)
     if (on) check()
     return status()
@@ -103,6 +130,14 @@ export async function hookUpdates(d: {
     updateSettings(d.file, { updateChannel: channel, lastUpdateCheck: undefined })
     pending?.abort()
     pending = undefined
+    if (channel === 'stable' && installer?.beta) {
+      transfer?.controller.abort()
+      recheckAfterTransfer = !!transfer
+      staged = undefined
+      cancelUpdateRestart()
+      installer = undefined
+      set('idle')
+    }
     // A signed stable download already in progress is valid in either channel.
     if (!d.fake && state !== 'ready' && state !== 'downloading' && !(state === 'checking' && nativeChecking)) {
       installer = undefined
@@ -113,21 +148,32 @@ export async function hookUpdates(d: {
     }
     return status()
   })
-  ipcMain.handle('updates:check', () => { check(true) })
-  ipcMain.handle('updates:download', async () => {
-    if (state !== 'available' || !installer) return false
-    try {
-      await shell.openExternal(installer.url)
-      return true
-    } catch { return false }
+  ipcMain.handle('updates:set-mirror', (_e, raw: unknown) => {
+    if (!(d.asset || d.fake) || typeof raw !== 'string' || raw.length > 2048) throw new Error('Invalid update mirror')
+    const mirror = raw.trim() ? normalizeUpdateMirror(raw) : undefined
+    updateSettings(d.file, { updateMirror: mirror, lastUpdateCheck: undefined })
+    pending?.abort()
+    pending = undefined
+    if (!d.fake && !transfer && !nativeChecking && state !== 'ready') check(true)
+    else set(state, next)
+    return status()
   })
+  ipcMain.handle('updates:set-model-source', (_e, source: unknown) => {
+    if (source === 'auto' || source === 'official' || source === 'mirror') {
+      updateSettings(d.file, { modelDownloadSource: source })
+      set(state, next)
+    }
+    return status()
+  })
+  ipcMain.handle('updates:check', () => { check(true) })
+  ipcMain.handle('updates:download', () => download(false))
   ipcMain.handle('updates:later', () => {
     if (state !== 'ready' || !next) return
     dismissedVersion = next
     set(state, next)
   })
   ipcMain.handle('updates:restart', () => {
-    if (state !== 'ready' || d.recording()) return false
+    if (state !== 'ready' || d.recording() || installing) return false
     // fake mode: as if Yogurt came back on the new version
     if (d.fake) {
       d.fake.restarted()
@@ -136,10 +182,67 @@ export async function hookUpdates(d: {
       set('latest')
       return true
     }
+    if (staged) return installDownloaded(staged)
+    if (!updater) return false
     installOnQuit = true
     app.quit()
     return true
   })
+  async function installDownloaded(ready: NonNullable<typeof staged>): Promise<boolean> {
+    installing = true
+    try {
+      if (!await verifyInstaller(ready.path, ready.installer)) {
+        if (staged === ready) {
+          staged = undefined
+          downloadFailed = true
+          set('available', ready.installer.version)
+        }
+        return false
+      }
+      if (staged !== ready || d.recording()) return false
+      if (d.asset?.endsWith('.dmg')) return await shell.openPath(ready.path) === ''
+      windowsInstaller = ready.path
+      app.quit()
+      return true
+    } catch { return false }
+    finally { installing = false }
+  }
+  async function download(automatic: boolean): Promise<boolean> {
+    if (state !== 'available' || !installer || !d.asset || transfer) return false
+    const release = installer
+    const current = { controller: new AbortController(), automatic }
+    transfer = current
+    progress = 0
+    downloadFailed = false
+    set('downloading', release.version)
+    try {
+      const path = await downloadInstaller({ installer: release, asset: d.asset, root: join(dirname(d.file), 'update-downloads'),
+        mirror: loadSettings(d.file).updateMirror, signal: current.controller.signal, fetch: (url, init) => net.fetch(url, init),
+        progress: p => {
+          const percent = Math.min(99, Math.floor(p.fraction * 100))
+          if (transfer !== current || percent === progress) return
+          progress = percent
+          set('downloading', release.version)
+        } })
+      if (transfer !== current || current.controller.signal.aborted) return false
+      staged = { path, installer: release }
+      set('ready', release.version)
+      return true
+    } catch (err) {
+      if (transfer === current && !current.controller.signal.aborted) {
+        console.warn('Could not download the update', err instanceof Error ? err.message : err)
+        downloadFailed = true
+        set('available', release.version)
+      }
+      return false
+    } finally {
+      if (transfer === current) {
+        transfer = undefined
+        if (current.controller.signal.aborted && installer === release) set('available', release.version)
+        if (recheckAfterTransfer) { recheckAfterTransfer = false; check() }
+      }
+    }
+  }
   const nativeFallback = (s: 'latest' | 'error') => {
     nativeChecking = false
     if (installer) set('available', installer.version)
@@ -153,7 +256,7 @@ export async function hookUpdates(d: {
     }).catch(() => { if (nativeChecking) nativeFallback('error') })
   }
   const check = (manual = false) => {
-    if (!d.available || d.fake || nativeChecking || pending || state === 'ready' || state === 'downloading') return
+    if (!d.available || d.fake || nativeChecking || pending || transfer || state === 'ready' || state === 'downloading') return
     if (!manual && !autoUpdateOn(loadSettings(d.file))) return
     if (d.asset) void checkRelease(d.asset)
     else if (autoUpdateOn(loadSettings(d.file))) checkNative()
@@ -168,10 +271,19 @@ export async function hookUpdates(d: {
     const request = new AbortController()
     pending = request
     installer = undefined
+    downloadFailed = false
     set('checking')
     try {
-      const result = await findReleaseInstaller((url, init) => net.fetch(url, init), runningVersion, selectedChannel(), asset,
-        AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]))
+      const fetchRelease = (url: string, init: RequestInit) => net.fetch(url, init)
+      const channel = selectedChannel(), mirror = loadSettings(d.file).updateMirror
+      const timeout = (ms: number) => AbortSignal.any([request.signal, AbortSignal.timeout(ms)])
+      const mirrored = mirror ? await findMirroredInstaller(fetchRelease, runningVersion, channel, asset, mirror, timeout(8_000)).catch(() => undefined) : undefined
+      if (pending !== request) return
+      const result = mirrored?.state === 'available' ? mirrored
+        : await findReleaseInstaller(fetchRelease, runningVersion, channel, asset, timeout(20_000)).catch(error => {
+          if (mirrored?.state === 'latest') return mirrored
+          throw error
+        })
       if (pending !== request) return
       checked()
       if (result.state !== 'available') {
@@ -179,8 +291,11 @@ export async function hookUpdates(d: {
         return
       }
       installer = result.installer
-      if (updater && !installer.beta && autoUpdateOn(loadSettings(d.file))) checkNative()
-      else set('available', installer.version)
+      if (updater && !installer.beta && !installer.mirror && autoUpdateOn(loadSettings(d.file))) checkNative()
+      else {
+        set('available', installer.version)
+        if (autoUpdateOn(loadSettings(d.file))) void download(true)
+      }
     } catch (err) {
       if (pending !== request) return
       console.warn('checking GitHub releases failed', err)
@@ -202,7 +317,11 @@ export async function hookUpdates(d: {
     updater.logger = null
     updater.on('checking-for-update', () => set('checking'))
     updater.on('update-not-available', () => { checked(); nativeFallback('latest') })
-    updater.on('update-available', (info) => { checked(); set('downloading', info.version) })
+    updater.on('update-available', (info) => { checked(); progress = 0; set('downloading', info.version) })
+    updater.on('download-progress', info => {
+      const percent = Math.min(99, Math.floor(info.percent))
+      if (state === 'downloading' && progress !== percent) { progress = percent; set(state, next) }
+    })
     updater.on('update-downloaded', (info) => {
       nativeChecking = false
       set('ready', info.version)

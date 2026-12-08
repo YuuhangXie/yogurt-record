@@ -1,5 +1,6 @@
 import { projectRepository } from '../shared/project'
 import type { UpdateChannel } from '../shared/types'
+import { readReleaseManifest, releaseDigest, releaseSize } from './releaseManifest'
 
 const releasesApi = `${projectRepository.replace('://github.com/', '://api.github.com/repos/')}/releases`
 const releasesPage = `${projectRepository}/releases`
@@ -28,18 +29,73 @@ export function installerAsset(platform: string, arch: string): string | undefin
   return undefined
 }
 
-export type ReleaseInstaller = { version: string; url: string; beta: boolean }
+export type ReleaseInstaller = { version: string; url: string; beta: boolean; sha256: string; size: number; mirror?: boolean }
 type ReleaseResult = { state: 'latest' | 'no-release' } | { state: 'available'; installer: ReleaseInstaller }
 type RequestRelease = (url: string, init: RequestInit) => Promise<Response>
 
-function downloadUrl(version: string, asset: string): string {
+export function officialInstallerUrl(version: string, asset: string): string {
   return `${releasesPage}/download/v${version}/${asset}`
 }
 
-function hasInstaller(assets: unknown, name: string): boolean {
-  return Array.isArray(assets) && assets.some((asset: unknown) => !!asset && typeof asset === 'object'
-    && 'name' in asset && asset.name === name && 'state' in asset && asset.state === 'uploaded'
-    && 'size' in asset && typeof asset.size === 'number' && asset.size > 0)
+function releaseFile(assets: unknown, name: string): { size: number; digest?: string } | undefined {
+  if (!Array.isArray(assets)) return
+  return assets.find(asset => asset?.name === name && asset.state === 'uploaded' && releaseSize(asset.size))
+}
+
+async function readReleaseText(response: Response): Promise<string> {
+  if (!response.body) throw new Error('Empty release metadata')
+  const reader = response.body.getReader()
+  const parts: Uint8Array[] = []
+  let size = 0
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) return Buffer.concat(parts).toString('utf8')
+      size += value.length
+      if (size > 32 * 1024) throw new Error('Release metadata is too large')
+      parts.push(value)
+    }
+  } finally { await reader.cancel().catch(() => {}) }
+}
+
+async function releaseChecksum(request: RequestRelease, version: string, asset: string, init: RequestInit): Promise<string> {
+  const response = await request(officialInstallerUrl(version, 'SHA256SUMS.txt'), { ...init, redirect: 'follow' })
+  if (!response.ok) throw new Error(`GitHub checksums returned HTTP ${response.status}`)
+  const matches = (await readReleaseText(response)).split(/\r?\n/).map(line => /^([0-9a-f]{64})\s+\*?([^\s]+)$/.exec(line))
+    .filter(match => match?.[2] === asset)
+  if (matches.length !== 1 || !matches[0]) throw new Error('Missing installer checksum')
+  return matches[0][1]
+}
+
+export function normalizeUpdateMirror(value: string): string {
+  const url = new URL(value.trim())
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Invalid update mirror')
+  return url.href.replace(/\/+$/, '') + '/'
+}
+
+export async function findMirroredInstaller(request: RequestRelease, current: string, channel: UpdateChannel, asset: string, mirror: string,
+  signal: AbortSignal): Promise<ReleaseResult> {
+  const running = releaseVersion(current)
+  if (!running) throw new Error('Unrecognized release version')
+  const base = normalizeUpdateMirror(mirror)
+  const channels = channel === 'stable' ? ['stable'] : ['stable', 'beta']
+  const results = await Promise.allSettled(channels.map(async name => {
+    const response = await request(new URL(`${name}.json`, base).href, { signal, credentials: 'omit', redirect: 'error', cache: 'no-store' })
+    if (response.status === 404) return
+    if (!response.ok) throw new Error(`Update mirror returned HTTP ${response.status}`)
+    const file = readReleaseManifest(JSON.parse(await readReleaseText(response)), asset)
+    const parts = releaseVersion(file.version), beta = !!parts && parts[3] !== Infinity
+    if (!parts || beta !== (name === 'beta')) throw new Error('Invalid release channel on update mirror')
+    const installer: ReleaseInstaller = { ...file, beta, url: new URL(`v${file.version}/${asset}`, base).href, mirror: true }
+    return { parts, installer }
+  }))
+  signal.throwIfAborted()
+  const found = results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : [])
+  const latest = found.sort((a, b) => compareVersions(b.parts, a.parts))[0]
+  if (latest) return compareVersions(latest.parts, running) > 0 ? { state: 'available', installer: latest.installer } : { state: 'latest' }
+  const error = results.find(result => result.status === 'rejected')
+  if (error) throw error.reason
+  return { state: 'no-release' }
 }
 
 async function latestStableTag(request: RequestRelease, init: RequestInit): Promise<string | undefined> {
@@ -80,14 +136,15 @@ async function checkReleasePages(
   }).sort((a, b) => compareVersions(b.parts, a.parts))
 
   for (const { version, parts } of candidates) {
-    const url = downloadUrl(version, asset)
+    const url = officialInstallerUrl(version, asset)
     const response = await request(url, { ...init, method: 'HEAD', redirect: 'follow' })
     if (response.status === 404) continue
     if (!response.ok) throw new Error(`GitHub installer returned HTTP ${response.status}`)
-    if (!response.headers.get('content-disposition')?.startsWith('attachment;')
-      || !(Number(response.headers.get('content-length')) > 0)) continue
+    const size = Number(response.headers.get('content-length'))
+    if (!response.headers.get('content-disposition')?.startsWith('attachment;') || !releaseSize(size)) continue
     if (compareVersions(parts, running) <= 0) return { state: 'latest' }
-    return { state: 'available', installer: { version, beta: parts[3] !== Infinity, url } }
+    const sha256 = await releaseChecksum(request, version, asset, init)
+    return { state: 'available', installer: { version, beta: parts[3] !== Infinity, url, sha256, size } }
   }
   return { state: 'no-release' }
 }
@@ -102,7 +159,7 @@ export async function findReleaseInstaller(
   const running = releaseVersion(current)
   if (!running) throw new Error('Unrecognized release version')
   let bestVersion = running
-  let best: ReleaseInstaller | undefined
+  let best: Omit<ReleaseInstaller, 'sha256'> & { sha256?: string } | undefined
   let hasRelease = false
   const init: RequestInit = { signal, credentials: 'omit', redirect: 'error' }
   for (let page = 1; ; page++) {
@@ -121,14 +178,16 @@ export async function findReleaseInstaller(
       if (!parts) continue
       const beta = parts[3] !== Infinity
       if (release.prerelease !== beta || (beta && channel === 'stable')) continue
-      if (!hasInstaller(release.assets, assetName)) continue
+      const file = releaseFile(release.assets, assetName)
+      if (!file) continue
       hasRelease = true
       if (compareVersions(parts, bestVersion) <= 0) continue
       bestVersion = parts
-      best = { version, beta, url: downloadUrl(version, assetName) }
+      const sha256 = typeof file.digest === 'string' && file.digest.startsWith('sha256:') ? file.digest.slice(7) : undefined
+      best = { version, beta, url: officialInstallerUrl(version, assetName), size: file.size, sha256: releaseDigest(sha256) ? sha256 : undefined }
     }
     if (releases.length < 100) break
   }
-  if (best) return { state: 'available', installer: best }
+  if (best) return { state: 'available', installer: { ...best, sha256: best.sha256 ?? await releaseChecksum(request, best.version, assetName, init) } }
   return { state: hasRelease ? 'latest' : 'no-release' }
 }

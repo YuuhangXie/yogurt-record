@@ -197,6 +197,8 @@ export type YogurtApi = {
     status(): Promise<UpdateStatus>
     set(on: boolean): Promise<UpdateStatus>
     setChannel(channel: UpdateChannel): Promise<UpdateStatus>
+    setMirror(url: string): Promise<UpdateStatus>
+    setModelSource(source: ModelDownloadSource): Promise<UpdateStatus>
     /** the result arrives through onStatus */
     check(): Promise<void>
     download(): Promise<boolean>
@@ -555,12 +557,18 @@ export type ConversationSummary = { id: string; title: string; updatedAt: number
 /** changes: AI apps may also change meetings, notes and a few settings (off unless turned on) */
 export type McpStatus = { enabled: boolean; changes: boolean; clients: string[]; command: string }
 export type UpdateChannel = 'stable' | 'beta'
+export type ModelDownloadSource = 'auto' | 'official' | 'mirror'
 /** Settings → Updates. available: this build can check for updates; next: the version found */
 export type UpdateStatus = {
   version: string
   available: boolean
   on: boolean
   channel: UpdateChannel
+  mirror?: string
+  modelSource?: ModelDownloadSource
+  progress?: number
+  install?: 'open' | 'restart'
+  downloadFailed?: boolean
   state: 'idle' | 'checking' | 'latest' | 'no-release' | 'available' | 'downloading' | 'ready' | 'error'
   next?: string
   dismissed?: boolean

@@ -44,6 +44,7 @@ import licenses from '../../../catalog/licenses.json'
 import { loadCatalog } from './catalog'
 import { readSysInfo, toHardware, type GpuProbe } from './hardware'
 import { downloadDeps } from './downloader'
+import { modelDownloadSources } from './modelDownloadSources'
 import { proxyAwareFetch, proxySwitches } from './proxyFetch'
 import { wavOf } from './fakeCapture'
 import { askFakeNotifications, chatMeetings, fakeAccess, fakeDownloadDeps, fakeHardware, fakeHelper, fakeNow, installFakeHooks, manyMeetings, mediaCalls, waitForFakeAudioMetadata } from './fake'
@@ -118,7 +119,7 @@ import { hookScreenRecording } from './screenRecording'
 import { readTencentRoom, TENCENT_MEETING } from './tencentMeeting'
 import { screenText } from './screenText'
 import { helperDecode, wavDecode } from './asr/backfill'
-import { finishQuit, hookUpdates, updateBuild, updatesOn } from './updates'
+import { cancelUpdateRestart, finishQuit, hookUpdates, updateBuild, updatesOn } from './updates'
 import { installerAsset } from './updateReleases'
 import { copyFile, mkdir, rename } from 'node:fs/promises'
 import type { NoteSaveResult, StartResult } from '../shared/types'
@@ -243,7 +244,10 @@ const modelDownloads = () => downloadDeps(proxyAwareFetch({
   // behind a system proxy (Clash, v2rayN, a company's) the downloads go through it, as the browser does (#199)
   resolveProxy: (url) => session.defaultSession.resolveProxy(url),
   systemFetch: (url, init) => net.fetch(url, init),
-}))
+}), url => {
+  const settings = loadSettings(join(userDataDir(), 'settings.json'))
+  return modelDownloadSources(url, settings.modelDownloadSource, undefined, settings.updateMirror)
+})
 /** First-run downloads: speech, speaker and notes models. Fake mode swaps in instant downloads and a fixed Mac. */
 /** Windows and Linux: what graphics the notes engine can use; null when it can't tell (or crashed checking: it then runs without them) */
 let probeGpu: () => Promise<GpuProbe | null> = async () => null
@@ -1389,6 +1393,7 @@ app.whenReady().then(() => {
     finishing = false; allowQuit = false; discardUnsaved = false; sessionEnding = false
     // a quit called off: the next one is the person's only if they ask again (#147)
     quitCalledOff()
+    cancelUpdateRestart()
     uploads.resume(); savedTranscriptions.resume()
     win?.webContents.send('notes:flush-request', null)
   }
