@@ -19,7 +19,7 @@
   "Tencent Meeting": "腾讯会议",
   "Beta includes new stable and beta releases.": "选择测试版可接收新的正式版和测试版。",
   "App update mirror": "应用更新镜像",
-  "Use a project update mirror over HTTPS. Leave blank to use GitHub.": "填写项目提供的 HTTPS 镜像地址，留空使用 GitHub。",
+  "Yogurt uses the project mirror by default. Clear the address and save to use GitHub.": "默认使用项目更新镜像。清空地址并保存可切换到 GitHub。",
   "Model download source": "模型下载来源",
   "Automatic switches to HF-Mirror when Hugging Face is unavailable.": "自动模式在 Hugging Face 无法访问时切换到 HF-Mirror。",
   "Automatic": "自动",

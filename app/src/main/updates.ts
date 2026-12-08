@@ -74,6 +74,7 @@ export async function hookUpdates(d: {
   file: string
   available: boolean
   asset?: string
+  defaultMirror?: string
   native?: boolean
   recording(): boolean
   quiet?(): boolean
@@ -99,10 +100,12 @@ export async function hookUpdates(d: {
     const saved = loadSettings(d.file).updateChannel
     return saved === 'stable' || saved === 'beta' ? saved : runningVersion.includes('-beta.') ? 'beta' : 'stable'
   }
+  const selectedMirror = (settings = loadSettings(d.file)) =>
+    settings.updateMirror === undefined ? d.defaultMirror : settings.updateMirror ?? undefined
   const status = (): UpdateStatus => {
     const settings = loadSettings(d.file)
     return { version: runningVersion, available: d.available || !!d.fake, on: autoUpdateOn(settings), channel: selectedChannel(), state, next,
-      mirror: settings.updateMirror, modelSource: settings.modelDownloadSource ?? 'auto', progress: state === 'downloading' ? progress : undefined,
+      mirror: selectedMirror(settings), modelSource: settings.modelDownloadSource ?? 'auto', progress: state === 'downloading' ? progress : undefined,
       install: state === 'ready' ? staged && d.asset?.endsWith('.dmg') ? 'open' : 'restart' : undefined,
       downloadFailed, dismissed: !!next && next === dismissedVersion }
   }
@@ -150,8 +153,8 @@ export async function hookUpdates(d: {
   })
   ipcMain.handle('updates:set-mirror', (_e, raw: unknown) => {
     if (!(d.asset || d.fake) || typeof raw !== 'string' || raw.length > 2048) throw new Error('Invalid update mirror')
-    const mirror = raw.trim() ? normalizeUpdateMirror(raw) : undefined
-    updateSettings(d.file, { updateMirror: mirror, lastUpdateCheck: undefined })
+    const mirror = raw.trim() ? normalizeUpdateMirror(raw) : null
+    updateSettings(d.file, { updateMirror: mirror === d.defaultMirror ? undefined : mirror, lastUpdateCheck: undefined })
     pending?.abort()
     pending = undefined
     if (!d.fake && !transfer && !nativeChecking && state !== 'ready') check(true)
@@ -217,7 +220,7 @@ export async function hookUpdates(d: {
     set('downloading', release.version)
     try {
       const path = await downloadInstaller({ installer: release, asset: d.asset, root: join(dirname(d.file), 'update-downloads'),
-        mirror: loadSettings(d.file).updateMirror, signal: current.controller.signal, fetch: (url, init) => net.fetch(url, init),
+        mirror: selectedMirror(), signal: current.controller.signal, fetch: (url, init) => net.fetch(url, init),
         progress: p => {
           const percent = Math.min(99, Math.floor(p.fraction * 100))
           if (transfer !== current || percent === progress) return
@@ -275,7 +278,7 @@ export async function hookUpdates(d: {
     set('checking')
     try {
       const fetchRelease = (url: string, init: RequestInit) => net.fetch(url, init)
-      const channel = selectedChannel(), mirror = loadSettings(d.file).updateMirror
+      const channel = selectedChannel(), mirror = selectedMirror()
       const timeout = (ms: number) => AbortSignal.any([request.signal, AbortSignal.timeout(ms)])
       const mirrored = mirror ? await findMirroredInstaller(fetchRelease, runningVersion, channel, asset, mirror, timeout(8_000)).catch(() => undefined) : undefined
       if (pending !== request) return
