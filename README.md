@@ -23,7 +23,7 @@ Download Apple Silicon macOS and Windows x64 installers from [GitHub Releases](h
 
 Choose **Stable releases** or **Beta releases** under **Settings → Updates**. Beta includes both channels. An installed beta starts on the beta channel, and an installed stable release starts on the stable channel. Switching channels keeps the installed version until a newer release is available.
 
-Yogurt downloads updates inside the app and verifies the installer before use. On Windows, restart Yogurt to install. On macOS, a signed native update can install on restart. When an update downloads as a disk image, choose **Open installer** to finish the installation.
+Yogurt downloads and verifies updates inside the app. On macOS and Windows, choose **Restart to update** after the download finishes. If you installed macOS beta.10 or earlier, install beta.11 once from its disk image to enable Sparkle updates. Ad-hoc signed Mac builds may ask for recording permissions again after an update.
 
 Published macOS and Windows builds check the project's Tencent COS mirror in Hong Kong first and can fall back to GitHub. **Settings → Updates → App update mirror** accepts another HTTPS mirror. Clear the address and save to use GitHub directly.
 
@@ -31,11 +31,11 @@ If Hugging Face is unreachable, model downloads automatically try [HF-Mirror](ht
 
 ### Hosting an update mirror
 
-The [mirror workflow](https://github.com/YuuhangXie/yogurt-record/actions/workflows/sync-update-mirror.yml) syncs published betas and stable releases. GitHub Actions uses a temporary Tencent Cloud role restricted to writing the release prefix. The workflow verifies the signed manifest and both installers before publishing the channel manifest. Run the workflow on `main` to retry a failed sync.
+The [mirror workflow](https://github.com/YuuhangXie/yogurt-record/actions/workflows/sync-update-mirror.yml) syncs published betas and stable releases. GitHub Actions uses a temporary Tencent Cloud role restricted to writing the release prefix. The workflow verifies the signed manifest and the update files before publishing the channel manifest. Run the workflow on `main` to retry a failed sync.
 
-An HTTPS mirror can serve release discovery and installer files independently of GitHub. Copy `Yogurt-mac-arm64.dmg` and `Yogurt-windows-x64.exe` from each release into a folder named for its tag, such as `v0.4.0-beta.9/`. Then publish the release's `update-manifest.json` unchanged at the root as `beta.json` for a beta or `stable.json` for a stable release. Update the root manifest after the versioned installers are reachable, and set the mirror's base URL in **Settings → Updates → App update mirror**.
+An HTTPS mirror can serve release discovery and installer files independently of GitHub. Copy `Yogurt-mac-arm64.dmg`, `Yogurt-windows-x64.exe`, `Yogurt-mac-arm64.zip` and `sparkle.xml` into a folder named for the release tag, such as `v0.4.0-beta.11/`. Then publish the release's `update-manifest.json` unchanged at the root as `beta.json` for a beta or `stable.json` for a stable release. Update the root manifest after the versioned files are reachable, and set the mirror's base URL in **Settings → Updates → App update mirror**.
 
-Yogurt verifies the manifest against its bundled release public key and validates each installer against the SHA-256 digest in the manifest. The release job signs the manifest using the `YOGURT_RELEASE_MANIFEST_KEY` Actions secret. Give versioned installer paths a long cache lifetime and channel manifests a short one. The mirror may also serve public model dependencies hosted on GitHub under `models/github.com/<original-path>`. The app verifies them against the model catalog's checksums.
+Yogurt verifies the manifest against its bundled release public key and validates installers before running them. On macOS, Sparkle verifies both its XML feed and the update archive. CI signs these files with the release key in GitHub Actions. Give versioned update files a long cache lifetime and channel manifests a short one. The mirror may also serve public model dependencies hosted on GitHub under `models/github.com/<original-path>`. The app verifies them against the model catalog's checksums.
 
 ## What it does
 

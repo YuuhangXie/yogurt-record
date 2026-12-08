@@ -6,6 +6,7 @@ import type { UpdateChannel, UpdateStatus } from '../shared/types'
 import { autoUpdateOn, loadSettings, updateSettings } from './settings'
 import { findMirroredInstaller, findReleaseInstaller, normalizeUpdateMirror, type ReleaseInstaller } from './updateReleases'
 import { downloadInstaller, launchWindowsUpdate, verifyInstaller } from './updateInstall'
+import type { loadSparkleUpdater } from './sparkleUpdater'
 
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
@@ -44,17 +45,23 @@ export function updateBuild(packageJson: string): { disabled: boolean; published
 }
 
 let updater: AppUpdater | undefined
+let sparkle: ReturnType<typeof loadSparkleUpdater>
+let installSparkleOnQuit = false
 let installOnQuit = false
 let windowsInstaller: string | undefined
 
 export function cancelUpdateRestart() {
   installOnQuit = false
+  installSparkleOnQuit = false
   windowsInstaller = undefined
 }
 
 /** After quit, installs a downloaded version and reopens if that was requested via Settings. */
 export function finishQuit(): void {
-  if (windowsInstaller) {
+  if (sparkle) {
+    if (installSparkleOnQuit && sparkle.install()) return
+    void Promise.resolve(sparkle.cancel()).then(() => app.quit())
+  } else if (windowsInstaller) {
     app.once('will-quit', () => {
       const path = windowsInstaller
       windowsInstaller = undefined
@@ -76,6 +83,7 @@ export async function hookUpdates(d: {
   asset?: string
   defaultMirror?: string
   native?: boolean
+  macUpdater?: ReturnType<typeof loadSparkleUpdater>
   recording(): boolean
   quiet?(): boolean
   fake?: { version: string; restarted(): void }
@@ -92,6 +100,7 @@ export async function hookUpdates(d: {
   let transfer: { controller: AbortController; automatic: boolean } | undefined
   let recheckAfterTransfer = false
   let staged: { path: string; installer: ReleaseInstaller } | undefined
+  let sparkleReady = false
   let installing = false
   let progress: number | undefined
   let downloadFailed = false
@@ -137,6 +146,8 @@ export async function hookUpdates(d: {
       transfer?.controller.abort()
       recheckAfterTransfer = !!transfer
       staged = undefined
+      if (sparkleReady) void sparkle?.cancel()
+      sparkleReady = false
       cancelUpdateRestart()
       installer = undefined
       set('idle')
@@ -186,6 +197,11 @@ export async function hookUpdates(d: {
       return true
     }
     if (staged) return installDownloaded(staged)
+    if (sparkleReady) {
+      installSparkleOnQuit = true
+      app.quit()
+      return true
+    }
     if (!updater) return false
     installOnQuit = true
     app.quit()
@@ -219,14 +235,21 @@ export async function hookUpdates(d: {
     downloadFailed = false
     set('downloading', release.version)
     try {
+      const report = (percent: number) => {
+        if (transfer !== current || percent === progress) return
+        progress = percent
+        set('downloading', release.version)
+      }
+      if (sparkle) {
+        await sparkle.download(release, current.controller.signal, report)
+        if (transfer !== current || current.controller.signal.aborted) return false
+        sparkleReady = true
+        set('ready', release.version)
+        return true
+      }
       const path = await downloadInstaller({ installer: release, asset: d.asset, root: join(dirname(d.file), 'update-downloads'),
         mirror: selectedMirror(), signal: current.controller.signal, fetch: (url, init) => net.fetch(url, init),
-        progress: p => {
-          const percent = Math.min(99, Math.floor(p.fraction * 100))
-          if (transfer !== current || percent === progress) return
-          progress = percent
-          set('downloading', release.version)
-        } })
+        progress: p => report(Math.min(99, Math.floor(p.fraction * 100))) })
       if (transfer !== current || current.controller.signal.aborted) return false
       staged = { path, installer: release }
       set('ready', release.version)
@@ -309,9 +332,10 @@ export async function hookUpdates(d: {
   }
   if (d.fake) { set('ready', d.fake.version); return }
   if (!d.available) return
+  sparkle = d.macUpdater
 
   // loaded here: it reads Electron's app as it loads, which tests don't have
-  if (d.native !== false) {
+  if (!sparkle && d.native !== false) {
     updater = (await import('electron-updater')).default.autoUpdater
     updater.autoDownload = true
     updater.autoInstallOnAppQuit = autoUpdateOn(loadSettings(d.file))

@@ -24,6 +24,7 @@ BUCKET = "pages-1301154252"
 PREFIX = "yogurt-record"
 ORIGIN = f"https://{BUCKET}.cos.{REGION}.myqcloud.com/{PREFIX}/"
 INSTALLERS = {"Yogurt-mac-arm64.dmg", "Yogurt-windows-x64.exe"}
+SPARKLE = {"Yogurt-mac-arm64.zip", "sparkle.xml", "sparkle-github.xml"}
 MANIFEST = "update-manifest.json"
 METADATA_LIMIT = 32 * 1024
 PUBLIC_KEY = Path(__file__).resolve().parent.parent / "src/main/release-public-key.json"
@@ -162,10 +163,13 @@ def publish_channel(client, channel, tag, files, work):
     if manifest["repository"] != f"https://github.com/{REPOSITORY}" or f"v{manifest['version']}" != tag:
         raise ValueError(f"Release manifest does not match {tag}")
     installers = manifest["assets"]
-    if len(installers) != len(INSTALLERS) or {item["name"] for item in installers} != INSTALLERS:
-        raise ValueError(f"Unexpected installer names in {tag}")
+    names = {item["name"] for item in installers}
+    if len(installers) != len(names) or names not in (INSTALLERS, INSTALLERS | SPARKLE):
+        raise ValueError(f"Unexpected update assets in {tag}")
     for item in installers:
         name, size, digest = item["name"], item["size"], item["sha256"]
+        if name not in files:
+            raise ValueError(f"Missing GitHub update asset: {tag}/{name}")
         if (type(size) is not int or not 0 < size <= 5_000_000_000 or not re.fullmatch(r"[0-9a-f]{64}", digest)
                 or size != files[name]["size"] or files[name].get("digest") != f"sha256:{digest}"):
             raise ValueError(f"GitHub metadata does not match the signed installer: {tag}/{name}")

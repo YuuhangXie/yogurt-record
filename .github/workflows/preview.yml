@@ -41,6 +41,8 @@ on:
         required: false
       APPLE_TEAM_ID:
         required: false
+      YOGURT_RELEASE_MANIFEST_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -85,6 +87,7 @@ jobs:
         env:
           RELEASE: ${{ inputs.release == true }}
           PUBLISHED_BUILD: ${{ inputs.published_build == true }}
+          YOGURT_SPARKLE_BUILD: ${{ inputs.published_build && github.run_number || '' }}
           NOTARIZE_MAC: ${{ inputs.release || inputs.notarize_mac }}
           CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
@@ -100,7 +103,7 @@ jobs:
               [ -n "${!key}" ] || { echo "::error::Missing release-signing credential $key"; exit 1; }
             done
             args=(--mac --arm64 --publish never)
-            if [ "$RELEASE" != true ]; then
+            if [ "$PUBLISHED_BUILD" != true ]; then
               args=(--mac dmg --arm64 --publish never)
             fi
             pnpm exec electron-builder "${args[@]}" "${metadata[@]}" -c.forceCodeSigning=true -c.mac.notarize=true
@@ -114,14 +117,24 @@ jobs:
           else
             unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
             export CSC_IDENTITY_AUTO_DISCOVERY=false
-            pnpm exec electron-builder --mac dmg --arm64 --publish never "${metadata[@]}" -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false
+            targets=(dmg)
+            if [ "$PUBLISHED_BUILD" = true ]; then targets+=(zip); fi
+            pnpm exec electron-builder --mac "${targets[@]}" --arm64 --publish never "${metadata[@]}" -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false
           fi
           codesign --verify --deep --strict "dist/mac-arm64/Yogurt Record.app"
           hdiutil verify dist/Yogurt-mac-arm64.dmg
           node scripts/mac-uuid.cjs "dist/mac-arm64/Yogurt Record.app"
           node scripts/asar-check.mjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar"
           node scripts/check-update-build.mjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar" "$PUBLISHED_BUILD" "$RELEASE"
+          if [ "$PUBLISHED_BUILD" = true ]; then
+            node scripts/check-sparkle.mjs "dist/mac-arm64/Yogurt Record.app"
+          fi
           pnpm exec electron scripts/engine-smoke.cjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar"
+      - name: Sign macOS updates
+        if: inputs.published_build
+        env:
+          YOGURT_RELEASE_MANIFEST_KEY: ${{ secrets.YOGURT_RELEASE_MANIFEST_KEY }}
+        run: node app/scripts/sign-sparkle.mjs app/dist "$GITHUB_REF_NAME"
       - name: Cache the diarization model
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -137,6 +150,8 @@ jobs:
             app/dist/Yogurt-mac-arm64.zip
             app/dist/Yogurt-mac-arm64.*.blockmap
             app/dist/latest-mac.yml
+            app/dist/sparkle.xml
+            app/dist/sparkle-github.xml
           if-no-files-found: error
           retention-days: 14
 

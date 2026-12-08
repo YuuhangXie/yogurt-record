@@ -56,6 +56,7 @@ jobs:
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      YOGURT_RELEASE_MANIFEST_KEY: ${{ secrets.YOGURT_RELEASE_MANIFEST_KEY }}
     permissions:
       contents: read
       id-token: write
@@ -82,9 +83,9 @@ jobs:
           BETA: ${{ needs.version.outputs.beta }}
         run: |
           set -euo pipefail
-          required=(Yogurt-mac-arm64.dmg Yogurt-windows-x64.exe)
+          required=(Yogurt-mac-arm64.dmg Yogurt-windows-x64.exe Yogurt-mac-arm64.zip sparkle.xml sparkle-github.xml)
           if [ "$BETA" = false ]; then
-            required+=(Yogurt-mac-arm64.zip Yogurt-windows-x64-setup.exe latest-mac.yml latest.yml)
+            required+=(Yogurt-windows-x64-setup.exe latest-mac.yml latest.yml)
           fi
           for f in "${required[@]}"; do
             test -s "$f" || { echo "::error::Missing release asset $f"; exit 1; }
@@ -93,7 +94,7 @@ jobs:
             cmp Yogurt-windows-x64.exe Yogurt-windows-x64-setup.exe
             grep -Fq 'Yogurt-mac-arm64.zip' latest-mac.yml
             grep -Fq 'Yogurt-windows-x64.exe' latest.yml
-            sha256sum Yogurt-* latest*.yml > SHA256SUMS.txt
+            sha256sum Yogurt-* latest*.yml sparkle*.xml > SHA256SUMS.txt
           else
             sha256sum "${required[@]}" > SHA256SUMS.txt
           fi
@@ -121,14 +122,19 @@ jobs:
             if [ "$BETA" = true ]; then
               mac_note='macOS uses an ad-hoc signature.'
               if [ "$NOTARIZE_MAC" = true ]; then mac_note='macOS is signed with Developer ID and notarized by Apple.'; fi
-              options+=(--prerelease --notes "Feature preview. $mac_note Windows is unsigned.")
+              notes="Feature preview. $mac_note Windows is unsigned."
+              if [ "$RELEASE_TAG" = v0.4.0-beta.11 ]; then
+                notes="$notes Mac users on beta.10 or earlier need to install this disk image once to enable in-app updates."
+              fi
+              options+=(--prerelease --notes "$notes")
             fi
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Yogurt Record ${RELEASE_TAG#v}" "${options[@]}"
           fi
           existing=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           assets=(files/*)
           if [ "$BETA" = true ]; then
-            assets=(files/Yogurt-mac-arm64.dmg files/Yogurt-windows-x64.exe files/SHA256SUMS.txt files/update-manifest.json)
+            assets=(files/Yogurt-mac-arm64.dmg files/Yogurt-windows-x64.exe files/Yogurt-mac-arm64.zip
+              files/sparkle.xml files/sparkle-github.xml files/SHA256SUMS.txt files/update-manifest.json)
           fi
           for f in "${assets[@]}"; do
             name=${f##*/}
