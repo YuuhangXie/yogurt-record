@@ -1,0 +1,6 @@
+Yogurt Record ships the Tesseract English (eng) and Simplified Chinese (chi_sim) LSTM language data.
+These files are the 4.0.0_best_int variants from @tesseract.js-data/eng and @tesseract.js-data/chi_sim, both version 1.0.0.
+
+Data packaging: https://github.com/naptha/tessdata
+Original language data: https://github.com/tesseract-ocr/tessdata_best
+Language data license: Apache License 2.0. A copy of the license is included in this directory as sherpa-onnx-Apache-2.0.txt.

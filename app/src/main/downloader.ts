@@ -17,10 +17,13 @@ export type EnsureOpts = {
   url: string; sha256: string; sizeGB: number; dir: string
   /** where the file goes inside dir (may be nested, like a model folder's files); the url's own name when left out */
   fileName?: string
+  /** Updates have their own disk budget and rehash cached installers before use. */
+  headroomGB?: number; verifyExisting?: boolean
   onProgress?: (p: Progress) => void; signal?: AbortSignal
 }
 export type DownloadDeps = {
-  download(url: string, dir: string, fileName: string, onProgress: (p: Progress) => void, signal?: AbortSignal): Promise<void>
+  download(url: string, dir: string, fileName: string, onProgress: (p: Progress) => void, signal?: AbortSignal, fallback?: boolean): Promise<void>
+  sources?(url: string): string[]
   hashFile(path: string): Promise<string>
   freeDiskGB(dir: string): Promise<number>
 }
@@ -95,7 +98,7 @@ export async function fetchResumable(url: string, path: string, onProgress: (p: 
   const part = path + '.part'
   mkdirSync(dirname(path), { recursive: true })
   const have = existsSync(part) ? statSync(part).size : 0
-  const res = await fetchFn(url, { headers: have ? { Range: `bytes=${have}-` } : {}, signal })
+  const res = await fetchFn(url, { headers: have ? { Range: `bytes=${have}-` } : {}, signal, credentials: 'omit' })
   // asked for bytes past the end: the part is already the whole file
   if (res.status === 416) { renameSync(part, path); return }
   if (!res.ok || !res.body) throw new Error(`Download failed: HTTP ${res.status}`)
@@ -133,10 +136,12 @@ export function describeFailure(url: string, err: unknown): string {
 }
 
 /** fetchFn: how a file is asked for (index.ts gives the one that goes through the system proxy when there is one) */
-export const downloadDeps = (fetchFn: Fetch = fetch): DownloadDeps => ({
-  async download(url, dir, fileName, onProgress, signal) {
+export const downloadDeps = (fetchFn: Fetch = fetch, sources?: DownloadDeps['sources']): DownloadDeps => ({
+  sources,
+  async download(url, dir, fileName, onProgress, signal, fallback) {
     try {
-      await retryStalled((attemptSignal, progressed) => fetchResumable(url, join(dir, fileName), onProgress, attemptSignal, progressed, fetchFn), { signal })
+      await retryStalled((attemptSignal, progressed) => fetchResumable(url, join(dir, fileName), onProgress, attemptSignal, progressed, fetchFn),
+        fallback ? { signal, stallMs: 12_000, tries: 1 } : { signal })
     } catch (err) {
       // a download stopped by the person is not a failure
       if (!signal?.aborted) console.warn('DOWNLOAD', `${fileName} did not download from ${describeFailure(url, err)}`)
@@ -159,7 +164,7 @@ export async function ensureFile(opts: EnsureOpts, deps: DownloadDeps = realDeps
   opts.signal?.throwIfAborted()
   const fileName = safeRelPath(opts.fileName ?? fileNameFor(opts.url))
   const path = join(opts.dir, fileName)
-  if (isVerified(opts.dir, fileName, opts.sha256)) return path
+  if (!opts.verifyExisting && isVerified(opts.dir, fileName, opts.sha256)) return path
   // already here without its marker (put there by hand, or a marker lost): checked once, then kept. A blocked
   // download (HTTP 403 behind a proxy) must not stop setup when the right file is in place (#233)
   if (existsSync(path) && (await deps.hashFile(path)) === opts.sha256) {
@@ -169,18 +174,26 @@ export async function ensureFile(opts: EnsureOpts, deps: DownloadDeps = realDeps
   }
 
   const free = await deps.freeDiskGB(opts.dir)
-  const need = opts.sizeGB - partialDownloadGB(opts.dir, fileName) + DISK_HEADROOM_GB - free
+  const headroom = opts.headroomGB ?? DISK_HEADROOM_GB
+  const need = opts.sizeGB - partialDownloadGB(opts.dir, fileName) + headroom - free
   if (need > 0) throw new DiskSpaceError(Math.ceil(need))
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const alternate = deps.sources?.(opts.url)
+  const sources = alternate?.length ? alternate : [opts.url]
+  const attempts = [...sources, sources[sources.length - 1]]
+  for (const [index, url] of attempts.entries()) {
     opts.signal?.throwIfAborted()
     try {
-      await deps.download(opts.url, opts.dir, fileName, opts.onProgress ?? (() => {}), opts.signal)
+      await deps.download(url, opts.dir, fileName, opts.onProgress ?? (() => {}), opts.signal, index < sources.length - 1)
     } catch (err) {
-      if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOSPC' && !/no space left/i.test(err instanceof Error ? err.message : String(err))) throw err
-      const free = await deps.freeDiskGB(opts.dir)
-      const need = Math.max(0, opts.sizeGB - partialDownloadGB(opts.dir, fileName)) + DISK_HEADROOM_GB - free
-      throw new DiskSpaceError(Math.max(1, Math.ceil(need)))
+      if ((err as NodeJS.ErrnoException | null)?.code === 'ENOSPC' || /no space left/i.test(err instanceof Error ? err.message : String(err))) {
+        const free = await deps.freeDiskGB(opts.dir)
+        const need = Math.max(0, opts.sizeGB - partialDownloadGB(opts.dir, fileName)) + headroom - free
+        throw new DiskSpaceError(Math.max(1, Math.ceil(need)))
+      }
+      opts.signal?.throwIfAborted()
+      if (index >= sources.length - 1) throw err
+      continue
     }
     opts.signal?.throwIfAborted()
     if ((await deps.hashFile(path)) === opts.sha256) {
@@ -190,5 +203,5 @@ export async function ensureFile(opts: EnsureOpts, deps: DownloadDeps = realDeps
     }
     rmSync(path, { force: true })
   }
-  throw new ChecksumError(`Download of ${fileName} was corrupted twice`)
+  throw new ChecksumError(`Download of ${fileName} failed verification`)
 }

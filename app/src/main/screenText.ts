@@ -1,11 +1,26 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { app } from 'electron'
 import { createWorker, OEM, type Worker } from 'tesseract.js'
 import { clock } from '../shared/transcript'
 import { SCREEN_FRAMES, SCREEN_RECORDING } from '../shared/screenRecording'
 
-/** OCR sampled frames locally. The worker downloads language models, never meeting data. */
+const localRequire = createRequire(import.meta.url)
+const languages = ['eng', 'chi_sim']
+
+async function languageFolder(cache: string): Promise<string> {
+  if (app.isPackaged) return join(process.resourcesPath, 'screen-ocr')
+  await mkdir(cache, { recursive: true })
+  await Promise.all(languages.map(code => {
+    const name = `${code}.traineddata.gz`
+    return copyFile(localRequire.resolve(`@tesseract.js-data/${code}/4.0.0_best_int/${name}`), join(cache, name))
+  }))
+  return cache
+}
+
+/** OCR sampled frames using the bundled English and Chinese language files. */
 export async function screenText(dir: string, cachePath: string, signal: AbortSignal): Promise<string> {
   if (!existsSync(join(dir, SCREEN_RECORDING))) return ''
   const framesDir = join(dir, SCREEN_FRAMES), cache = join(framesDir, 'text-v1.txt')
@@ -19,7 +34,6 @@ export async function screenText(dir: string, cachePath: string, signal: AbortSi
     : Array.from({ length: limit }, (_, i) => names[Math.round(i * (names.length - 1) / (limit - 1))])
   const cancel = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
   cancel.throwIfAborted()
-  await mkdir(cachePath, { recursive: true })
   let stop: () => void = () => {}
   const timeLimit = new Promise<never>((_resolve, reject) => {
     stop = () => reject(cancel.reason)
@@ -27,7 +41,9 @@ export async function screenText(dir: string, cachePath: string, signal: AbortSi
     if (cancel.aborted) stop()
   })
   // The same worker reads each frame, separately from the notes model.
-  const pending = createWorker(['eng', 'chi_sim'], OEM.LSTM_ONLY, { cachePath, errorHandler: () => {} })
+  const pending = languageFolder(cachePath).then(langPath => createWorker(languages, OEM.LSTM_ONLY, {
+    langPath, cacheMethod: 'none', errorHandler: () => {},
+  }))
   let worker: Worker | undefined, complete = false
   const results = new Map<string, string>()
   try {

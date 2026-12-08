@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -8,29 +9,37 @@ import { findReleaseInstaller, installerAsset } from '../src/main/updateReleases
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>()
 const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
-const openExternal = vi.fn(async (_url: string) => {})
+const openPath = vi.fn(async (_path: string) => '')
+const electronApp = Object.assign(new EventEmitter(), { getVersion: () => '0.4.0-beta.4', quit: vi.fn() })
+const spawnInstaller = vi.fn(() => ({ on() {}, unref() {} }))
 const native = Object.assign(new EventEmitter(), { checkForUpdates: vi.fn(async () => null) })
 vi.mock('electron-updater', () => ({ default: { autoUpdater: native } }))
+vi.mock('node:child_process', () => ({ spawn: spawnInstaller }))
 vi.mock('electron', () => ({
-  app: { getVersion: () => '0.4.0-beta.4' },
+  app: electronApp,
   BrowserWindow: { getAllWindows: () => [] },
   ipcMain: { handle: (name: string, fn: (...args: unknown[]) => unknown) => handlers.set(name, fn) },
   net: { fetch: request },
-  shell: { openExternal },
+  shell: { openPath },
 }))
 
 const asset = 'Yogurt-mac-arm64.dmg'
+const installerContents = Buffer.from('local test installer')
+const sha256 = createHash('sha256').update(installerContents).digest('hex')
+const size = installerContents.length
 function release(version: string, patch = {}) {
   return {
     tag_name: `v${version}`, draft: false, prerelease: version.includes('-beta.'),
-    assets: [{ name: asset, state: 'uploaded', size: 100, browser_download_url: 'https://example.org/untrusted' }],
+    assets: [{ name: asset, state: 'uploaded', size, digest: `sha256:${sha256}`, browser_download_url: 'https://example.org/untrusted' }],
     ...patch,
   }
 }
 
 afterEach(() => {
   request.mockReset()
-  openExternal.mockClear()
+  openPath.mockClear()
+  electronApp.quit.mockClear()
+  spawnInstaller.mockClear()
 })
 
 it('filters by channel, ignores incomplete releases and ranks version numbers', async () => {
@@ -43,7 +52,7 @@ it('filters by channel, ignores incomplete releases and ranks version numbers', 
     state: 'available', installer: { version: '0.4.0', beta: false },
   })
   expect(await findReleaseInstaller(request, '0.4.0', 'beta', asset, signal)).toEqual({
-    state: 'available', installer: { version: '0.5.0-beta.10', beta: true, url: `https://github.com/YuuhangXie/yogurt-record/releases/download/v0.5.0-beta.10/${asset}` },
+    state: 'available', installer: { version: '0.5.0-beta.10', beta: true, url: `https://github.com/YuuhangXie/yogurt-record/releases/download/v0.5.0-beta.10/${asset}`, sha256, size },
   })
   expect(await findReleaseInstaller(request, '0.5.0-beta.10', 'stable', asset, signal)).toEqual({ state: 'latest' })
   expect(await findReleaseInstaller(request, '0.5.0', 'beta', asset, signal)).toEqual({ state: 'latest' })
@@ -73,11 +82,12 @@ it('uses the public release pages when the API is rate limited and ignores a tag
       <entry><id>tag:github.com,2008:Repository/1/v0.5.0-beta.2</id></entry>
     </feed>`)
     if (url.includes('/v0.6.0-beta.1/')) return new Response(null, { status: 404 })
+    if (url.endsWith('/SHA256SUMS.txt')) return new Response(`${sha256}  ${asset}\n`)
     return new Response(null, { headers: { 'content-disposition': 'attachment; filename installer', 'content-length': '200' } })
   })
   const signal = new AbortController().signal
   expect(await findReleaseInstaller(request, '0.4.0-beta.4', 'beta', asset, signal)).toEqual({
-    state: 'available', installer: { version: '0.5.0-beta.2', beta: true, url: `${releases}/download/v0.5.0-beta.2/${asset}` },
+    state: 'available', installer: { version: '0.5.0-beta.2', beta: true, url: `${releases}/download/v0.5.0-beta.2/${asset}`, sha256, size: 200 },
   })
   expect(await findReleaseInstaller(request, '0.4.0-beta.4', 'stable', asset, signal)).toMatchObject({
     state: 'available', installer: { version: '0.4.0', beta: false },
@@ -116,8 +126,17 @@ it('persists the channel, drops stale beta results and allows manual checks with
     handlers.get('updates:check')!()
     await vi.advanceTimersByTimeAsync(1)
     expect(status()).toMatchObject({ state: 'available', next: '0.4.0' })
+    request.mockResolvedValueOnce(new Response(installerContents, { headers: { 'Content-Length': String(size) } }))
     expect(await handlers.get('updates:download')!()).toBe(true)
-    expect(openExternal).toHaveBeenCalledWith(`https://github.com/YuuhangXie/yogurt-record/releases/download/v0.4.0/${asset}`)
+    expect(status()).toMatchObject({ state: 'ready', install: 'open' })
+    expect(openPath).not.toHaveBeenCalled()
+    expect(await handlers.get('updates:restart')!()).toBe(true)
+    const localFile = openPath.mock.calls[0][0]
+    expect(readFileSync(localFile)).toEqual(installerContents)
+    writeFileSync(localFile, 'modified update')
+    expect(await handlers.get('updates:restart')!()).toBe(false)
+    expect(openPath).toHaveBeenCalledOnce()
+    expect(status()).toMatchObject({ state: 'available', downloadFailed: true })
   } finally {
     vi.clearAllTimers()
     vi.useRealTimers()
@@ -137,9 +156,9 @@ it('uses the signed updater only for stable releases and still offers the instal
     const status = () => handlers.get('updates:status')!() as UpdateStatus
     const releases = () => Response.json([release('0.5.0-beta.1'), release('0.4.0')])
     request.mockResolvedValueOnce(releases())
+    request.mockResolvedValueOnce(new Response(installerContents, { headers: { 'Content-Length': String(size) } }))
     handlers.get('updates:check')!()
-    await vi.advanceTimersByTimeAsync(1)
-    expect(status()).toMatchObject({ state: 'available', next: '0.5.0-beta.1' })
+    await vi.waitFor(() => expect(status()).toMatchObject({ state: 'ready', next: '0.5.0-beta.1' }))
     expect(native.checkForUpdates).not.toHaveBeenCalled()
 
     request.mockResolvedValueOnce(releases())
@@ -150,6 +169,37 @@ it('uses the signed updater only for stable releases and still offers the instal
     expect(status()).toMatchObject({ state: 'available', next: '0.4.0' })
   } finally {
     native.removeAllListeners()
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('automatically downloads a Windows beta and runs the local NSIS installer after a requested quit', async () => {
+  vi.useFakeTimers()
+  const dir = mkdtempSync(join(tmpdir(), 'yogurt-windows-update-'))
+  const { finishQuit, hookUpdates } = await import('../src/main/updates')
+  let recording = true
+  try {
+    const windows = 'Yogurt-windows-x64.exe'
+    await hookUpdates({ file: join(dir, 'settings.json'), available: true, native: false, asset: windows, recording: () => recording })
+    request.mockResolvedValueOnce(Response.json([release('0.5.0-beta.1', { assets: [{ name: windows, state: 'uploaded', size, digest: `sha256:${sha256}` }] })]))
+    request.mockResolvedValueOnce(new Response(installerContents, { headers: { 'Content-Length': String(size) } }))
+    handlers.get('updates:check')!()
+    const status = () => handlers.get('updates:status')!() as UpdateStatus
+    await vi.waitFor(() => expect(status()).toMatchObject({ state: 'ready', install: 'restart' }))
+    expect(await handlers.get('updates:restart')!()).toBe(false)
+    expect(electronApp.quit).not.toHaveBeenCalled()
+    recording = false
+    expect(await handlers.get('updates:restart')!()).toBe(true)
+    expect(electronApp.quit).toHaveBeenCalledOnce()
+    finishQuit()
+    expect(spawnInstaller).not.toHaveBeenCalled()
+    electronApp.emit('will-quit')
+    expect(spawnInstaller).toHaveBeenCalledWith(expect.stringMatching(/Yogurt-windows-x64\.exe$/), ['--updated', '/S', '--force-run'],
+      expect.objectContaining({ detached: true }))
+  } finally {
+    electronApp.removeAllListeners()
     vi.clearAllTimers()
     vi.useRealTimers()
     rmSync(dir, { recursive: true, force: true })

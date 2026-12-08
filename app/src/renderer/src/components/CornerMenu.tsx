@@ -4,7 +4,7 @@ import { Menu } from '@base-ui/react/menu'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { Logo as CornerMark } from './Logo'
 import { ActionTooltipPopup } from './ActionTooltipPopup'
-import { Keyboard, RotateCw, SidebarSettings as Settings, Trash2 } from './Icons'
+import { Download, Keyboard, RotateCw, SidebarSettings as Settings, Trash2 } from './Icons'
 import type { UpdateStatus } from '../../../shared/types'
 import { dirOf, language, t } from '../../../shared/i18n'
 import { keys } from '../keys'
@@ -58,6 +58,8 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
   const restart = restartState(status, recording)
   const showRestart = restart !== 'hidden' || !!downloaded
   const showDownload = status?.state === 'available'
+  const openInstaller = status?.install === 'open'
+  const UpdateIcon = openInstaller ? Download : RotateCw
   const updateVersion = downloaded || status?.next
   const install = async () => {
     if (restart !== 'ready' || restarting.current) return
@@ -114,11 +116,11 @@ export function CornerMenu({ visible, section, recording, go, shortcuts }: { vis
                 </Menu.Item>
               })}
               {showRestart && <Menu.Item closeOnClick={false} data-testid="update-restart" disabled={restart !== 'ready' || pending} onClick={() => void install()}>
-                <RotateCw size={15} aria-hidden="true" /><span>{updateVersion ? t('Restart to update · {version}', { version: updateVersion }) : t('Restart')}
+                <UpdateIcon size={15} aria-hidden="true" /><span>{openInstaller ? t('Open installer') : updateVersion ? t('Restart to update · {version}', { version: updateVersion }) : t('Restart')}
                   {recording && <span className="corner-detail">{t('You can restart after recording')}</span>}</span>
                 {rowDot}
               </Menu.Item>}
-              {restart === 'ready' && failed && <p className="corner-detail" role="alert">{t("Yogurt couldn't restart. Try again.")}</p>}
+              {restart === 'ready' && failed && <p className="corner-detail" role="alert">{openInstaller ? t("Couldn't open the installer. Try again.") : t("Yogurt couldn't restart. Try again.")}</p>}
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>

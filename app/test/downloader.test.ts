@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { ChecksumError, ensureFile, fetchResumable, fileNameFor, isVerified, partialDownloadGB, retryStalled, safeRelPath, type DownloadDeps } from '../src/main/downloader'
+import { modelDownloadSources } from '../src/main/modelDownloadSources'
 
 const URL = 'https://huggingface.co/x/y/resolve/main/model-Q4.gguf'
 const dir = () => mkdtempSync(join(tmpdir(), 'yogurt-dl-'))
@@ -18,6 +19,20 @@ function deps(over: Partial<DownloadDeps> = {}): DownloadDeps {
 }
 
 describe('ensureFile', () => {
+  it('uses the same pinned checksum on both the official model host and mirror, and does not keep mismatched files', async () => {
+    const mirror = URL.replace('huggingface.co', 'hf-mirror.com')
+    expect(modelDownloadSources(URL, 'auto', '')).toEqual([URL, mirror])
+    expect(modelDownloadSources(URL, 'official', '')).toEqual([URL])
+    expect(modelDownloadSources(URL, 'mirror', '')).toEqual([mirror, URL])
+    expect(modelDownloadSources(URL + '?token=secret', 'mirror', '')).toEqual([URL + '?token=secret'])
+    const d = dir()
+    const hashes = ['bad', 'good']
+    const dp = deps({ sources: model => modelDownloadSources(model, 'mirror', ''), hashFile: vi.fn(async () => hashes.shift()!) })
+    await ensureFile({ url: URL, sha256: 'good', sizeGB: 1, dir: d }, dp)
+    expect(vi.mocked(dp.download).mock.calls.map(call => call[0])).toEqual([mirror, URL])
+    expect(isVerified(d, 'model-Q4.gguf', 'good')).toBe(true)
+  })
+
   it('counts bytes of a partial download as already-used space when checking disk', async () => {
     const d = dir()
     writeFileSync(join(d, 'model-Q4.gguf.part'), Buffer.alloc(64 * 1024))

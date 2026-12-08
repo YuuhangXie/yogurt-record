@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { betaOn } from '../shared/beta'
 import { isLocale } from '../shared/i18n'
 import { spokenOf, type Spoken } from '../shared/spoken'
-import type { TranscriptionTiming, SummaryTiming, UpdateChannel } from '../shared/types'
+import type { ModelDownloadSource, TranscriptionTiming, SummaryTiming, UpdateChannel } from '../shared/types'
 import type { ModelTask } from '../shared/modelProviders'
 import type { StoredProvider } from './modelProviders/preferences'
 
@@ -96,6 +96,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   /** check for new versions automatically; on unless turned off */
   autoUpdate?: boolean
   updateChannel?: UpdateChannel
+  updateMirror?: string
+  modelDownloadSource?: ModelDownloadSource
   /** when the updater last checked its release feed (ms) */
   lastUpdateCheck?: number }
 

@@ -10,7 +10,7 @@ import { retryToast, toasts } from '../components/TrashToast'
 import { LoadingContent } from '../components/LoadingContent'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Check, ChevronDown, Copy, Download, FileText, Folder, Lock, Upload } from '../components/Icons'
-import type { AppVisibility, AutoExportState, McpStatus, PermissionKind, PermissionStatus, SetupState, Theme, UpdateChannel, UpdateStatus } from '../../../shared/types'
+import type { AppVisibility, AutoExportState, McpStatus, ModelDownloadSource, PermissionKind, PermissionStatus, SetupState, Theme, UpdateChannel, UpdateStatus } from '../../../shared/types'
 import { notesDownloadText, notesUpgradeSize } from '../notesSetup'
 import { PermissionRow } from '../components/PermissionRow'
 import { LOCALES, t } from '../../../shared/i18n'
@@ -735,7 +735,8 @@ function AiApps() {
 function Updates() {
   const [status, setStatus] = useState<UpdateStatus>()
   const [blocked, setBlocked] = useState(false)
-  const [downloadFailed, setDownloadFailed] = useState(false)
+  const [mirror, setMirror] = useState('')
+  useEffect(() => { setMirror(status?.mirror ?? '') }, [status?.mirror])
   useEffect(() => {
     let active = true, received = false
     const off = window.yogurt.updates.onStatus(next => { received = true; setStatus(next) })
@@ -745,11 +746,16 @@ function Updates() {
   const change = useSettingSave('updates-save-retry', useCallback(() => { void window.yogurt.updates.status().then(setStatus) }, []))
   const toggle = () => status && change.save(async () => { setStatus(await window.yogurt.updates.set(!status.on)) })
   const choose = (channel: UpdateChannel) => {
-    setDownloadFailed(false)
+    setBlocked(false)
     void change.save(async () => { setStatus(await window.yogurt.updates.setChannel(channel)) })
   }
-  const restart = () => void window.yogurt.updates.restart().then((ok) => setBlocked(!ok))
-  const download = () => void window.yogurt.updates.download().then(ok => setDownloadFailed(!ok), () => setDownloadFailed(true))
+  const saveMirror = () => void change.save(async () => {
+    const saved = await window.yogurt.updates.setMirror(mirror)
+    setStatus(saved); setMirror(saved.mirror ?? '')
+  })
+  const chooseModelSource = (source: ModelDownloadSource) => void change.save(async () => { setStatus(await window.yogurt.updates.setModelSource(source)) })
+  const restart = () => { setBlocked(false); void window.yogurt.updates.restart().then(ok => setBlocked(!ok), () => setBlocked(true)) }
+  const download = () => { setBlocked(false); void window.yogurt.updates.download() }
   const said = status?.available ? {
     idle: '', latest: t('Up to date'), checking: t('Checking for updates…'), error: t("Couldn't check for updates."),
     'no-release': t('No releases in this channel yet.'),
@@ -784,18 +790,49 @@ function Updates() {
               <span className="settings-toggle-knob" />
             </SettingsToggle>
           </div>
+          <form className="settings-row" onSubmit={event => { event.preventDefault(); saveMirror() }}>
+            <div className="settings-row-copy">
+              <label htmlFor="settings-update-mirror" className="settings-label">{t('App update mirror')}</label>
+              <p id="settings-update-mirror-description" className="settings-description">{t('Use a project update mirror over HTTPS. Leave blank to use GitHub.')}</p>
+            </div>
+            <input id="settings-update-mirror" type="url" className="settings-name-field" data-testid="updates-mirror" value={mirror}
+              autoComplete="off" aria-describedby="settings-update-mirror-description" onChange={event => setMirror(event.target.value)} />
+            <button data-settings-item type="submit" className="workspace-button settings-action" disabled={mirror.trim() === (status.mirror ?? '') || change.busy('updates-save-retry')}>
+              {t('Save')}
+            </button>
+          </form>
         </>}
+
+        {status && <div className="settings-row">
+          <div className="settings-row-copy">
+            <label htmlFor="settings-model-source" className="settings-label">{t('Model download source')}</label>
+            <p id="settings-model-source-description" className="settings-description">{t('Automatic switches to HF-Mirror when Hugging Face is unavailable.')}</p>
+          </div>
+          <span className="settings-select-wrap">
+            <select id="settings-model-source" className="settings-select" data-testid="model-download-source"
+              aria-describedby="settings-model-source-description" value={status.modelSource ?? 'auto'}
+              disabled={change.busy('updates-save-retry')} onChange={event => chooseModelSource(event.target.value as ModelDownloadSource)}>
+              <option value="auto">{t('Automatic')}</option>
+              <option value="official">{t('Hugging Face only')}</option>
+              <option value="mirror">{t('Prefer HF-Mirror')}</option>
+            </select>
+            <ChevronDown size={14} aria-hidden="true" />
+          </span>
+        </div>}
 
         <div className="settings-row">
           <div className="settings-row-copy" aria-live="polite">
             <p data-testid="updates-version" className="settings-label">{t('Version {version}', { version: status?.version ?? '' })}</p>
             {said && <p data-testid="updates-state" data-state={status?.state} className="settings-description">{said}</p>}
-            {status?.state === 'available' && <p className="settings-description">{t('Open the installer when the download finishes.')}</p>}
-            {status?.state === 'available' && downloadFailed && <p className="settings-description" role="alert">{t("Couldn't open the download. Try again.")}</p>}
-            {blocked && <p className="settings-description">{t('You can restart once the recording stops.')}</p>}
+            {status?.state === 'downloading' && status.progress !== undefined && <div className="notes-download-progress" role="progressbar"
+              aria-label={said} aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.progress}>
+              <span style={{ width: `${status.progress}%` }} />
+            </div>}
+            {status?.state === 'available' && status.downloadFailed && <p className="settings-description" role="alert">{t("Couldn't download the update. Try again.")}</p>}
+            {blocked && status?.state === 'ready' && <p className="settings-description">{status.install === 'open' ? t("Couldn't open the installer. Try again.") : t('You can restart once the recording stops.')}</p>}
           </div>
           {status?.state === 'ready' &&
-            <button data-settings-item data-testid="updates-restart" onClick={restart} className="workspace-button settings-action primary">{t('Restart Yogurt')}</button>}
+            <button data-settings-item data-testid="updates-restart" onClick={restart} className="workspace-button settings-action primary">{status.install === 'open' ? t('Open installer') : t('Restart Yogurt')}</button>}
           {status?.state === 'available' &&
             <button data-settings-item data-testid="updates-download" onClick={download} className="workspace-button settings-action primary">{t('Download update')}</button>}
           {status?.available && (status.state === 'idle' || status.state === 'latest' || status.state === 'no-release' || status.state === 'error') &&

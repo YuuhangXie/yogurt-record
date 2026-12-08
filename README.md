@@ -21,7 +21,17 @@ Our conversations should be our own business. Good notes shouldn't need third-pa
 
 Download Apple Silicon macOS and Windows x64 installers from [GitHub Releases](https://github.com/YuuhangXie/yogurt-record/releases). Feature previews appear under **Pre-release**. On-demand builds remain available in [GitHub Actions](https://github.com/YuuhangXie/yogurt-record/actions/workflows/preview.yml).
 
-Choose **Stable releases** or **Beta releases** under **Settings → Updates**. Beta includes both channels. An installed beta starts on the beta channel, and an installed stable release starts on the stable channel. Switching channels keeps the installed version until a newer release is available. Test builds use the GitHub installer download. Signed stable builds can install signed stable updates on quit.
+Choose **Stable releases** or **Beta releases** under **Settings → Updates**. Beta includes both channels. An installed beta starts on the beta channel, and an installed stable release starts on the stable channel. Switching channels keeps the installed version until a newer release is available.
+
+Yogurt downloads updates inside the app and verifies the installer before use. On Windows, restart Yogurt to install. On macOS, a signed native update can install on restart. When an update downloads as a disk image, choose **Open installer** to finish the installation.
+
+If Hugging Face is unreachable, model downloads automatically try [HF-Mirror](https://hf-mirror.com/) with the same model revision and SHA-256 check. **Settings → General → Model download source** can prefer the mirror or use Hugging Face only. An HTTPS `HF_ENDPOINT` can select another compatible model mirror.
+
+### Hosting an update mirror
+
+An HTTPS mirror can serve release discovery and installer files independently of GitHub. Copy `Yogurt-mac-arm64.dmg` and `Yogurt-windows-x64.exe` from each release into a folder named for its tag, such as `v0.4.0-beta.9/`. Then publish the release's `update-manifest.json` unchanged at the root as `beta.json` for a beta or `stable.json` for a stable release. Update the root manifest after the versioned installers are reachable, and set the mirror's base URL in **Settings → Updates → App update mirror**.
+
+Yogurt verifies the manifest against its bundled release public key and validates each installer against the SHA-256 digest in the manifest. The release job signs the manifest using the `YOGURT_RELEASE_MANIFEST_KEY` Actions secret. Give versioned installer paths a long cache lifetime and channel manifests a short one. The mirror may also serve public model dependencies hosted on GitHub under `models/github.com/<original-path>`. The app verifies them against the model catalog's checksums.
 
 ## What it does
 
@@ -49,7 +59,7 @@ See the [user guide](docs/README.md) to set up recording, transcription and meet
 
 1. **Record.** Start with audio, or select a screen or app window to record video alongside the same meeting audio.
 2. **Transcribe.** Yogurt Record uses whisper.cpp and, on supported Macs, Apple SpeechAnalyzer.
-3. **Summarize and ask.** A local model runs through llama.cpp. For a screen recording, local summaries can also use text recognized from sampled video frames. The first screen analysis downloads Chinese and English OCR model data.
+3. **Summarize and ask.** A local model runs through llama.cpp. For a screen recording, local summaries can also use text recognized from sampled video frames with built-in Chinese and English OCR data.
 
 ### Optional Qwen transcription
 
