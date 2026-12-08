@@ -856,14 +856,12 @@ app.whenReady().then(() => {
     sendWidgetTranscript('transcript:speakers', id)
     notes.refresh(id)
   })
-  ipcMain.handle('transcript:edit', (event, id: unknown, edit: unknown): TranscriptEditResult => {
-    if (event.sender !== win?.webContents || !isId(id) || stopSavePending(id)) return 'unavailable'
+  const applyTranscriptEdit = (id: string, write: () => TranscriptEditResult): TranscriptEditResult => {
     try {
-      const result = store.editTranscript(id, edit as TranscriptEdit)
+      const result = write()
       if (result === 'saved') {
         void indexer.schedule()
-        win?.webContents.send('transcript:speakers', id)
-        sendWidgetTranscript('transcript:speakers', id)
+        refreshSavedTranscript(id)
         notes.refresh(id)
       }
       return result
@@ -871,6 +869,16 @@ app.whenReady().then(() => {
       console.error('Could not save a transcript edit', error)
       return 'failed'
     }
+  }
+  ipcMain.handle('transcript:edit', (event, id: unknown, edit: unknown): TranscriptEditResult => {
+    if (event.sender !== win?.webContents || event.senderFrame !== event.sender.mainFrame || !isId(id) || stopSavePending(id)) return 'unavailable'
+    return applyTranscriptEdit(id, () => store.editTranscript(id, edit as TranscriptEdit))
+  })
+  ipcMain.handle('transcript:can-undo', (event, id: unknown) =>
+    event.sender === win?.webContents && event.senderFrame === event.sender.mainFrame && isId(id) && store.canUndoTranscript(id))
+  ipcMain.handle('transcript:undo', (event, id: unknown): TranscriptEditResult => {
+    if (event.sender !== win?.webContents || event.senderFrame !== event.sender.mainFrame || !isId(id) || stopSavePending(id)) return 'unavailable'
+    return applyTranscriptEdit(id, () => store.undoTranscriptEdit(id))
   })
   ipcMain.handle('transcript:speaker-count', (event, id: unknown, count: unknown) => {
     if (event.sender !== win?.webContents || !isId(id) || !validSpeakerCount(count)) return false

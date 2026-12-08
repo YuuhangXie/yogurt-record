@@ -10,6 +10,7 @@ import {stepUploadClock,uploadClock} from '../src/shared/audioUpload'
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:vi.fn(),useRef:(current:unknown)=>({current}),useMemo:(fn:()=>unknown)=>fn(),useCallback:(fn:unknown)=>fn,useEffect:vi.fn(),useLayoutEffect:vi.fn()}))
 vi.mock('../src/renderer/src/i18n',()=>({useLanguage(){}}))
 vi.mock('../src/renderer/src/useLoadingState',()=>({useLoadingState:()=> 'ready'}))
+vi.mock('../src/renderer/src/useTranscriptReview',()=>({useTranscriptReview:()=>({editing:false,draft:null})}))
 afterEach(()=>vi.clearAllMocks())
 function elements(node:ReactNode):ReactElement<any>[] {
  if(Array.isArray(node))return node.flatMap(elements)
@@ -19,7 +20,7 @@ function elements(node:ReactNode):ReactElement<any>[] {
 }
 function transcriptElements(processing: boolean, hasLines: boolean, replacing = false, notice?: TranscriptNotice) {
  const lines=hasLines?[{id:1,meetingId:'sample',track:'them',startMs:0,endMs:1000,text:'The draft is ready.'}]:[]
- const states:unknown[]=[[],lines,false,true,{},false,false,['them']]
+ const states:unknown[]=[[],lines,false,true,{},false,undefined,false,['them']]
  vi.mocked(useState).mockImplementation((initial?:unknown):[unknown,()=>void]=>[states.length?states.shift():typeof initial==='function'?initial():initial,()=>{}])
  return elements(Transcript({id:'sample',recording:false,processing,replacing,notice}))
 }
