@@ -122,7 +122,11 @@ jobs:
             if [ "$BETA" = true ]; then
               mac_note='macOS uses an ad-hoc signature.'
               if [ "$NOTARIZE_MAC" = true ]; then mac_note='macOS is signed with Developer ID and notarized by Apple.'; fi
-              options+=(--prerelease --notes "Feature preview. $mac_note Windows is unsigned.")
+              notes="Feature preview. $mac_note Windows is unsigned."
+              if [ "$RELEASE_TAG" = v0.4.0-beta.11 ]; then
+                notes="$notes Mac users on beta.10 or earlier need to install this disk image once to enable in-app updates."
+              fi
+              options+=(--prerelease --notes "$notes")
             fi
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Yogurt Record ${RELEASE_TAG#v}" "${options[@]}"
           fi

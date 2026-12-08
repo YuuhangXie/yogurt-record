@@ -146,8 +146,8 @@ export async function hookUpdates(d: {
       transfer?.controller.abort()
       recheckAfterTransfer = !!transfer
       staged = undefined
+      if (sparkleReady) void sparkle?.cancel()
       sparkleReady = false
-      void sparkle?.cancel()
       cancelUpdateRestart()
       installer = undefined
       set('idle')
