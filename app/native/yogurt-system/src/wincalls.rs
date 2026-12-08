@@ -162,7 +162,7 @@ pub fn tencent_room(leave: &str, in_call: &str) -> Option<bool> {
 }
 
 fn meeting_controls(tree: &Value, leave: &[&str], in_call: &[&str], found: &mut (bool, bool)) {
-    if matches!(tree["r"].as_str(), Some("button" | "toggle button" | "check box" | "menu item")) {
+    if matches!(tree["r"].as_str(), Some("button" | "push button" | "toggle button" | "check box" | "menu item")) {
         for key in ["t", "d"] {
             if let Some(value) = tree[key].as_str() {
                 let value = value.trim().to_lowercase();
