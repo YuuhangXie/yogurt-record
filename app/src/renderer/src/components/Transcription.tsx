@@ -17,6 +17,7 @@ export type TranscriptNotice =
   | { kind: 'after-call' }
   | { kind: 'manual-call' }
   | { kind: 'waiting'; state: 'waiting-model' | 'waiting-recording' }
+  | { kind: 'retained-edits' }
   | { kind: 'transcribe'; state?: 'manual' | 'stopped' | 'error' | 'correction-conflict'; run: () => void; disabled: boolean }
   | { kind: 'upload'; run: () => void }
 
@@ -26,6 +27,9 @@ export function transcriptionNotice(state: TranscriptionState | null | undefined
 }
 
 export function TranscriptionNotice({ notice, centered, hasLines }: { notice: TranscriptNotice; centered: boolean; hasLines: boolean }) {
+  if (notice.kind === 'retained-edits') return <p role="status" data-testid="transcript-retained-edits" className="transcription-notice text-xs text-muted">
+    {t('Retranscription finished. Your previous text and speaker assignments were kept where the edits could not be matched.')}
+  </p>
   if (notice.kind === 'manual-call' || notice.kind === 'after-call' || notice.kind === 'waiting') return <p role="status" className={centered ? undefined : 'transcription-notice text-xs text-muted'}>{notice.kind === 'manual-call' ? t('You can transcribe this call when you are ready.') : notice.kind === 'after-call' ? t('Yogurt will transcribe this call after you stop recording.') : transcriptionLabel(notice.state)}</p>
 
   const upload = notice.kind === 'upload'

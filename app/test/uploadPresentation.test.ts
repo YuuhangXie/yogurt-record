@@ -73,6 +73,13 @@ it('keeps the silent empty state even when a completed job has audio and no noti
   expect(renderToStaticMarkup(list[0])).toContain('Nothing heard yet.')
 })
 
+it('reports retained edits as a completed transcription without a retry action', () => {
+  const [notice] = rows({ kind: 'retained-edits' }, true)
+  const html = renderToStaticMarkup(notice)
+  expect(html).toContain('Retranscription finished.')
+  expect(html).not.toContain('<button')
+})
+
 it.each([['waiting-model', 'Waiting for the speech model'], ['waiting-recording', 'Waiting for recording to stop']] as const)(
   'centres %s alone while waiting for the first line', (state, message) => {
     const list = rows(transcriptionNotice(state, () => {}, false), false, true)

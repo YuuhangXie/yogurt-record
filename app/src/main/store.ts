@@ -3,6 +3,7 @@ import type { CallSample } from './callNames/attribute'
 import { transcriptionBusy, type TranscriptionState } from '../shared/transcription'
 import type { TranscriptEdit, TranscriptEditResult } from '../shared/transcriptEdits'
 import { withoutTranscriptCopies } from '../shared/transcriptCopies'
+import { reconcileTranscript, type Correction } from './reconcileTranscript'
 import { eventIds, type CalEvent } from './calendar'
 import { matchSearchPeople, searchPersonKey, uniqueSearchPeople } from '../shared/searchPeople'
 import { oneEdit, parseSearchQuery, type SearchOptions } from '../shared/searchQuery'
@@ -50,6 +51,7 @@ export type Meeting = {
   summaryManual?: boolean
   transcriptionState?: TranscriptionState | null
   transcriptionAgain?: boolean
+  retainedTranscriptEdits?: number
   externalTranscription?: boolean
   expectedSpeakerCount?: number | null
   /** when it was moved to the Trash; there it is out of every list, search and chat until restored */
@@ -69,6 +71,7 @@ const toMeeting = (r: Row): Meeting => ({
   ...(r.summary_manual ? { summaryManual: true } : {}),
   ...(r.transcription_state ? { transcriptionState: r.transcription_state as TranscriptionState } : {}),
   ...(r.transcription_again ? { transcriptionAgain: true } : {}),
+  ...(r.retained_transcript_edits ? { retainedTranscriptEdits: Number(r.retained_transcript_edits) } : {}),
   ...(r.external_transcription ? { externalTranscription: true } : {}),
   ...(r.expected_speaker_count == null ? {} : { expectedSpeakerCount: Number(r.expected_speaker_count) }),
   ...(r.transcription_deferred ? { transcriptionDeferred: true } : {}),
@@ -92,15 +95,11 @@ const toMeeting = (r: Row): Meeting => ({
 const draftLine = (s: Omit<Segment, 'id'>) => ({ ...s, speaker: segmentSpeaker(s.speaker) })
 export const readDraftLines = (payload: unknown): Omit<Segment, 'id'>[] => JSON.parse(String(payload)).map(draftLine)
 
-type Correction = { segment_id: number; original_text: string; replacement: string | null; speaker_set: number; speaker: string | null }
 type TranscriptChange = {
   id: number
   before: { text: string; speaker: string | null; correction?: Correction }
   after: { text: string; speaker: string | null }
 }
-const anchorText = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, '')
-export class TranscriptCorrectionConflict extends Error {}
-
 const toSegment = (r: Row): Segment => ({
   id: Number(r.id), meetingId: String(r.meeting_id), track: r.track as Segment['track'], startMs: Number(r.start_ms), endMs: Number(r.end_ms),
   text: String(r.text), speaker: segmentSpeaker(r.speaker), hidden: Number(r.hidden ?? 0) === 1,
@@ -301,6 +300,7 @@ export class Store {
     if (!meetingCols.includes('transcription_state')) this.db.exec('ALTER TABLE meetings ADD COLUMN transcription_state TEXT')
     if (!meetingCols.includes('transcription_was_pending')) this.db.exec('ALTER TABLE meetings ADD COLUMN transcription_was_pending INTEGER NOT NULL DEFAULT 0')
     if (!meetingCols.includes('transcription_again')) this.db.exec('ALTER TABLE meetings ADD COLUMN transcription_again INTEGER NOT NULL DEFAULT 0')
+    if (!meetingCols.includes('retained_transcript_edits')) this.db.exec('ALTER TABLE meetings ADD COLUMN retained_transcript_edits INTEGER NOT NULL DEFAULT 0')
     if (!meetingCols.includes('external_transcription')) this.db.exec('ALTER TABLE meetings ADD COLUMN external_transcription INTEGER NOT NULL DEFAULT 0')
     if (!meetingCols.includes('expected_speaker_count')) this.db.exec('ALTER TABLE meetings ADD COLUMN expected_speaker_count INTEGER')
     this.db.exec('CREATE TABLE IF NOT EXISTS recording_speakers (meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, samples TEXT NOT NULL)')
@@ -564,46 +564,31 @@ export class Store {
   }
   clearTranscriptionDraft(id: string) { this.db.prepare('DELETE FROM transcription_drafts WHERE meeting_id = ?').run(id) }
   commitTranscriptionDraft(id: string, external?: Omit<Segment, 'id'>[]) {
-    const segments = external?.map(draftLine) ?? this.transcriptionDraft(id)
     this.db.exec('BEGIN')
     try {
-      const corrections = this.db.prepare(`SELECT c.*, s.track, s.start_ms, s.end_ms
-        FROM transcript_corrections c JOIN segments s ON s.id=c.segment_id WHERE s.meeting_id=?`).all(id) as Array<Correction & {
-        track: Segment['track']; start_ms: number; end_ms: number
-      }>
-      const byText = new Map<string, number[]>()
-      if (corrections.length) segments.forEach((segment, index) => {
-        const key = segment.track + ':' + anchorText(segment.text)
-        const indexes = byText.get(key) ?? []
-        indexes.push(index)
-        byText.set(key, indexes)
-      })
-      const restored = new Map<number, Correction>()
-      for (const correction of corrections) {
-        const key = correction.track + ':' + anchorText(correction.original_text)
-        const matches = (byText.get(key) ?? []).filter(index => {
-          const line = segments[index]
-          const overlap = Math.min(line.endMs, correction.end_ms) - Math.max(line.startMs, correction.start_ms)
-          return !line.hidden && overlap > 0 && overlap >= (correction.end_ms - correction.start_ms) / 2
-        })
-        if (matches.length !== 1 || restored.has(matches[0])) throw new TranscriptCorrectionConflict('A corrected line could not be matched to the new transcript')
-        restored.set(matches[0], correction)
-      }
+      const segments = external?.map(draftLine) ?? this.transcriptionDraft(id)
+      const corrections = this.db.prepare(`SELECT c.* FROM transcript_corrections c
+        JOIN segments s ON s.id=c.segment_id WHERE s.meeting_id=?`).all(id) as Correction[]
+      const savedEdits = new Map(corrections.map(edit => [edit.segment_id, edit]))
+      const previous = corrections.length ? this.db.prepare('SELECT * FROM segments WHERE meeting_id=? ORDER BY start_ms, id')
+        .all(id).map(row => ({ line: toSegment(row), edit: savedEdits.get(Number(row.id)) })) : []
+      const { entries, retainedEdits } = corrections.length ? reconcileTranscript(previous, segments)
+        : { entries: segments.map(line => ({ line, edit: undefined })), retainedEdits: 0 }
       this.db.prepare('DELETE FROM segments WHERE meeting_id = ?').run(id)
       const insert = this.db.prepare('INSERT INTO segments (meeting_id,track,start_ms,end_ms,text,speaker,hidden,echo_confident) VALUES (?,?,?,?,?,?,?,?)')
       const remember = this.db.prepare('INSERT INTO transcript_corrections VALUES (?,?,?,?,?)')
-      for (const [index, s] of segments.entries()) {
-        const edit = restored.get(index)
+      for (const { line: s, edit } of entries) {
         const text = edit?.replacement ?? s.text
         const speaker = edit?.speaker_set ? edit.speaker : s.speaker
         const result=insert.run(id,s.track,s.startMs,s.endMs,text,speaker,s.hidden?1:0,s.echoConfident?1:0)
         if(s.hidden)this.db.prepare("INSERT INTO segments_fts(segments_fts,rowid,text) VALUES ('delete',?,?)").run(result.lastInsertRowid,text)
-        if(edit)remember.run(result.lastInsertRowid,s.text,edit.replacement,edit.speaker_set,speaker)
+        if(edit)remember.run(result.lastInsertRowid,edit.original_text,edit.replacement,edit.speaker_set,speaker)
       }
       this.clearTranscriptionDraft(id)
       // A replacement can keep the same line count, text length and timestamps.
       this.db.prepare("UPDATE library_sources SET signature='' WHERE meeting_id=?").run(id)
-      this.db.prepare('UPDATE meetings SET external_transcription=? WHERE id=?').run(Number(external !== undefined), id)
+      this.db.prepare('UPDATE meetings SET external_transcription=?, retained_transcript_edits=? WHERE id=?')
+        .run(Number(external !== undefined), retainedEdits, id)
       this.updateMeeting(id,{transcriptionAgain:false,transcriptionPending:false,transcriptionDeferred:false,transcriptionState:'done'})
       this.db.exec('COMMIT')
     } catch(error) { this.db.exec('ROLLBACK'); throw error }

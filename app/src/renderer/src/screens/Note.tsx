@@ -502,7 +502,7 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
                 ? transcriptionNotice(m.transcriptionState, () => void runTranscript(), recording || !!m.stopSavePending)
                 : !hasAudio && m.transcriptionState === 'error'
                   ? { kind: 'upload', run: () => void openAudioUpload() }
-                  : undefined
+                  : m.transcriptionState === 'done' && m.retainedTranscriptEdits ? { kind: 'retained-edits' } : undefined
             } id={id} processing={transcribing} replacing={!!m.transcriptionAgain} recording={recording} liveExternalPreview={!!m.liveExternalPreview} active={primary === 'transcript'} inline toolbar={transcriptToolbar} expectedSpeakerCount={m.expectedSpeakerCount} focus={at?.ms != null ? { ...at, ms: at.ms } : undefined} />
           </section>}
           </div>

@@ -85,6 +85,7 @@ const englishFallback = new Set([
   "Model settings could not be loaded.",
   "Model settings could not be saved or tested.",
   "New speaker group",
+  "Retranscription finished. Your previous text and speaker assignments were kept where the edits could not be matched.",
   "Speaker name",
   "Summary model",
   "Test connection",

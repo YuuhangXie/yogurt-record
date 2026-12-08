@@ -1,4 +1,4 @@
-import { TranscriptCorrectionConflict, type Segment, type Store } from './store'
+import type { Segment, Store } from './store'
 import { isPhoneDraft, phoneDraftReplaced, phoneLanguage } from './companion/phoneImport'
 import type { Track } from './capture'
 import type { RecordedOptions } from './asr'
@@ -83,11 +83,7 @@ export function createSavedTranscriptions(d: {
           if(!meeting.summaryManual && (phoneDraft||(!current.transcriptionAgain && meeting.transcriptionDeferred)||!d.store.notes(id).enhanced?.trim()))d.summarize(id)
         } catch(error) {
           if(d.store.meeting(id)){
-            if(error instanceof TranscriptCorrectionConflict){
-              d.store.clearTranscriptionDraft(id);d.draft?.(id);set(id,'correction-conflict')
-            }else{
-              if(job.stopped)stopped(id);else set(id,job.abort.signal.aborted?'queued':'error')
-            }
+            if(job.stopped)stopped(id);else set(id,job.abort.signal.aborted?'queued':'error')
           }
           if(!job.abort.signal.aborted)console.error('Saved transcription failed',id,error)
         } finally {
