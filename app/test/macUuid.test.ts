@@ -166,6 +166,9 @@ it('keeps the Linux launcher hook, and on Windows adds the notes engine\'s runti
   expect(readFileSync(join(dir, 'yogurt-bin'), 'utf8')).toBe('original binary')
   expect(readFileSync(join(dir, 'yogurt'), 'utf8')).toContain('--ozone-platform=x11')
   expect(typeof packager.addElectronFuses).toBe('function')
+  for (const code of ['eng', 'chi_sim']) {
+    expect(statSync(join(dir, 'resources', 'screen-ocr', `${code}.traineddata.gz`)).size).toBeGreaterThan(0)
+  }
   // an app without the engine in it is not shipped quietly (windowsRuntime.test.ts has the rest)
   await expect(afterPack({ electronPlatformName: 'win32', appOutDir: temp() })).rejects.toThrow(/notes engine/)
 })
