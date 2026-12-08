@@ -96,7 +96,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   /** check for new versions automatically; on unless turned off */
   autoUpdate?: boolean
   updateChannel?: UpdateChannel
-  updateMirror?: string
+  // Undefined follows the project default. Null uses GitHub directly.
+  updateMirror?: string | null
   modelDownloadSource?: ModelDownloadSource
   /** when the updater last checked its release feed (ms) */
   lastUpdateCheck?: number }

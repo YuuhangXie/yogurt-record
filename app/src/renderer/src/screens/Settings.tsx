@@ -793,7 +793,7 @@ function Updates() {
           <form className="settings-row" onSubmit={event => { event.preventDefault(); saveMirror() }}>
             <div className="settings-row-copy">
               <label htmlFor="settings-update-mirror" className="settings-label">{t('App update mirror')}</label>
-              <p id="settings-update-mirror-description" className="settings-description">{t('Use a project update mirror over HTTPS. Leave blank to use GitHub.')}</p>
+              <p id="settings-update-mirror-description" className="settings-description">{t('Yogurt uses the project mirror by default. Clear the address and save to use GitHub.')}</p>
             </div>
             <input id="settings-update-mirror" type="url" className="settings-name-field" data-testid="updates-mirror" value={mirror}
               autoComplete="off" aria-describedby="settings-update-mirror-description" onChange={event => setMirror(event.target.value)} />

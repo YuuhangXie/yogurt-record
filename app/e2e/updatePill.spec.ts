@@ -15,9 +15,9 @@ async function launch(root = mkdtempSync(join(tmpdir(), 'yogurt-update-')), vers
 const restarts = (app: Awaited<ReturnType<typeof launch>>['app']) =>
   app.evaluate(() => (globalThis as any).__fake__.main().updateRestarts as number)
 
-test('the update channel is selectable in Chinese and survives an app restart', async () => {
+test('the Chinese update settings keep the selected channel and mirror across restarts', async () => {
   const root = mkdtempSync(join(tmpdir(), 'yogurt-update-channel-'))
-  const checkChannel = async (change: boolean) => {
+  const checkSettings = async (phase: 'configure' | 'clear' | 'verify') => {
     const { app, page } = await launch(root)
     try {
       await page.evaluate(async () => {
@@ -27,22 +27,30 @@ test('the update channel is selectable in Chinese and survives an app restart', 
       const channel = page.getByLabel('更新通道')
       const modelSource = page.getByLabel('模型下载来源')
       const mirror = page.getByLabel('应用更新镜像')
-      if (change) {
+      const saveMirror = mirror.locator('..').getByRole('button', { name: '保存' })
+      if (phase === 'configure') {
+        await expect(mirror).toHaveValue('https://pages-1301154252.cos.ap-hongkong.myqcloud.com/yogurt-record/')
         await channel.selectOption({ label: '正式版' })
         await expect(channel).toHaveValue('stable')
         await channel.selectOption({ label: '测试版' })
         await modelSource.selectOption('mirror')
         await mirror.fill('https://updates.example.com/yogurt')
-        await mirror.locator('..').getByRole('button', { name: '保存' }).click()
+        await saveMirror.click()
       }
       await expect(channel).toHaveValue('beta')
       await expect(modelSource).toHaveValue('mirror')
-      await expect(mirror).toHaveValue('https://updates.example.com/yogurt/')
+      await expect(mirror).toHaveValue(phase === 'verify' ? '' : 'https://updates.example.com/yogurt/')
+      if (phase === 'clear') {
+        await mirror.fill('')
+        await saveMirror.click()
+        await expect(saveMirror).toBeDisabled()
+      }
     } finally { await app.close() }
   }
   try {
-    await checkChannel(true)
-    await checkChannel(false)
+    await checkSettings('configure')
+    await checkSettings('clear')
+    await checkSettings('verify')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 

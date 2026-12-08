@@ -144,3 +144,13 @@ jobs:
             gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
           fi
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
+
+  mirror:
+    name: Sync update mirror
+    needs: [version, draft]
+    # Publishing a beta with GITHUB_TOKEN does not trigger the separate release event.
+    if: needs.version.outputs.beta == 'true'
+    uses: ./.github/workflows/sync-update-mirror.yml
+    permissions:
+      contents: read
+      id-token: write

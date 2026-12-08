@@ -121,6 +121,7 @@ import { screenText } from './screenText'
 import { helperDecode, wavDecode } from './asr/backfill'
 import { cancelUpdateRestart, finishQuit, hookUpdates, updateBuild, updatesOn } from './updates'
 import { installerAsset } from './updateReleases'
+import { projectUpdateMirror } from '../shared/project'
 import { copyFile, mkdir, rename } from 'node:fs/promises'
 import type { NoteSaveResult, StartResult } from '../shared/types'
 
@@ -246,7 +247,7 @@ const modelDownloads = () => downloadDeps(proxyAwareFetch({
   systemFetch: (url, init) => net.fetch(url, init),
 }), url => {
   const settings = loadSettings(join(userDataDir(), 'settings.json'))
-  return modelDownloadSources(url, settings.modelDownloadSource, undefined, settings.updateMirror)
+  return modelDownloadSources(url, settings.modelDownloadSource, undefined, settings.updateMirror ?? undefined)
 })
 /** First-run downloads: speech, speaker and notes models. Fake mode swaps in instant downloads and a fixed Mac. */
 /** Windows and Linux: what graphics the notes engine can use; null when it can't tell (or crashed checking: it then runs without them) */
@@ -1659,7 +1660,9 @@ app.whenReady().then(() => {
   const feed = app.isPackaged && build.native && existsSync(join(process.resourcesPath, 'app-update.yml'))
   const updatesAvailable = updatesOn({ packaged: app.isPackaged, fake: isFake(), profile: !!process.env.YOGURT_USER_DATA, platform: process.platform, appImage: !!process.env.APPIMAGE,
     feed: !!asset || feed, preview: build.disabled })
-  hookUpdates({ file: join(userDataDir(), 'settings.json'), available: updatesAvailable, asset, native: feed, recording: () => !!activeMeeting(), quiet: () => !!quietStart?.quiet(),
+  hookUpdates({ file: join(userDataDir(), 'settings.json'), available: updatesAvailable, asset, native: feed,
+    defaultMirror: asset || (isFake() && process.env.YOGURT_FAKE_UPDATE) ? projectUpdateMirror : undefined,
+    recording: () => !!activeMeeting(), quiet: () => !!quietStart?.quiet(),
     // fake mode: a test pretends a version downloaded
     fake: isFake() && process.env.YOGURT_FAKE_UPDATE ? { version: process.env.YOGURT_FAKE_UPDATE, restarted: () => { updateRestarts++ } } : undefined })
     .catch((err) => console.warn("couldn't start looking for new versions", err))
