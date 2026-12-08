@@ -13,6 +13,10 @@ module.exports = async context => {
   }))
   if (bundle) {
     require('./mac-uuid.cjs').rewriteApp(bundle)
+    if (process.env.YOGURT_SPARKLE_BUILD) {
+      const { stageSparkle } = await import('./sparkle-pack.mjs')
+      await stageSparkle(bundle, process.env.YOGURT_SPARKLE_BUILD)
+    }
   } else {
     await require('./linux-launcher.cjs')(context)
     await require('./windows-runtime.cjs')(context)

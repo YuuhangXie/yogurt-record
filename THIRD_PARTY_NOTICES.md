@@ -10,6 +10,7 @@ Yogurt Record is MIT licensed (see [LICENSE](LICENSE)). It includes or uses thir
   - Nemotron 3 Diarization runs through NVIDIA NeMo-Speech.cpp. Its bundled licenses are in `bin/nemotron/share/licenses`.
   - Screen text recognition: [Tesseract.js](https://github.com/naptha/tesseract.js) and [Tesseract language data](https://github.com/naptha/tessdata) (Apache-2.0).
   - Audio recorders: libopus and the `ogg` crate (BSD-3-Clause).
+  - macOS updates: Sparkle (MIT and third-party notices included in `licenses/Sparkle.txt`).
   - Windows and Linux: the NVIDIA CUDA runtime inside node-llama-cpp's CUDA backends, and the web2 word list.
 - The app's JavaScript dependencies are listed in `LICENSES.txt`, generated at build time next to the renderer bundle (`out/renderer`) and the main-process bundle (`out/main`).
 
