@@ -16,6 +16,7 @@ export function hookScreenRecording(d: {
   dir: (id: string) => string
   known: (id: string) => boolean
   recording: () => boolean
+  openWindow: () => void
   start: (folderId?: string) => Promise<string | null>
   changed: () => void
   fake?: boolean
@@ -23,6 +24,7 @@ export function hookScreenRecording(d: {
   let sources = new Map<string, DesktopCapturerSource>()
   let selected: DesktopCapturerSource | undefined
   let granted = false, starting = false, sourceRequest = 0
+  let openRequested = false
   let capture: Capture | undefined
   const preparing = new Map<string, Promise<string>>()
   const trusted = (e: IpcMainInvokeEvent) => e.sender === d.window()?.webContents && e.senderFrame === e.sender.mainFrame
@@ -40,6 +42,11 @@ export function hookScreenRecording(d: {
     reply(granted && source ? { video: source } : {})
   })
 
+  ipcMain.handle('screen-recording:take-open', e => {
+    if (!trusted(e) || !openRequested) return false
+    openRequested = false
+    return !d.recording()
+  })
   ipcMain.handle('screen-recording:sources', async (e, kind: unknown) => {
     if (!trusted(e) || d.recording() || (kind !== 'screen' && kind !== 'window')) return []
     const request = ++sourceRequest
@@ -127,6 +134,12 @@ export function hookScreenRecording(d: {
   })
 
   return {
+    openForMeeting() {
+      if (d.recording()) return
+      openRequested = true
+      d.openWindow()
+      d.window()?.webContents.send('screen-recording:open')
+    },
     active: (id: string) => capture?.id === id && !capture.finishing,
     playback(id: string) {
       let job = preparing.get(id)

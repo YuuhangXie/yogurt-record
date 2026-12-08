@@ -21,7 +21,8 @@ export function Prompt() {
   if (!view) return <div className="h-full bg-bg" />
 
   const start = view.kind === 'start'
-  const name = start && view.app ? t('{app} call', { app: view.app }) : view.title || t('Meeting')
+  const screenOption = start && view.screenOption
+  const name = screenOption ? view.title || view.app : start && view.app ? t('{app} call', { app: view.app }) : view.title || t('Meeting')
   return (
     <div data-testid="prompt" data-kind={view.kind} data-paused={hovered || focused} className="call-prompt"
       onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
@@ -30,15 +31,20 @@ export function Prompt() {
       <div className="call-prompt-heading">
         <AppIcon className="call-prompt-icon" />
         <div className="min-w-0 flex-1">
-          <p data-testid="prompt-heading" className="call-prompt-label">{start ? t('Take notes?') : t('Stop recording?')}</p>
-          <p data-testid="prompt-title" className="call-prompt-title" title={view.title || name}>{name}</p>
+          <p data-testid="prompt-heading" className="call-prompt-label">{start ? screenOption ? t('Record this meeting?') : t('Take notes?') : t('Stop recording?')}</p>
+          <p data-testid="prompt-title" className="call-prompt-title" title={view.title || name || undefined}>{name}</p>
         </div>
       </div>
       <div className="call-prompt-actions">
         {start ? (
-          <button data-testid="prompt-take-notes" className="workspace-button" onClick={() => window.yogurt.prompt.act('take-notes')}>
-            {t('Start recording')}
-          </button>
+          <>
+            <button data-testid="prompt-take-notes" className="workspace-button" onClick={() => window.yogurt.prompt.act('take-notes')}>
+              {screenOption ? t('Record audio only') : t('Start recording')}
+            </button>
+            {screenOption && <button data-testid="prompt-record-screen" className="workspace-button primary" onClick={() => window.yogurt.prompt.act('record-screen')}>
+              {t('Record screen and audio')}
+            </button>}
+          </>
         ) : (
           <>
             <button data-testid="prompt-keep-going" className="workspace-button" onClick={() => window.yogurt.prompt.act('keep-going')}>

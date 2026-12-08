@@ -11,14 +11,14 @@ const ownerOf = (bundleId: string, app: unknown): string =>
 const TITLE_TTL = 10_000
 
 /** What the Mac says right now: which apps use the mic, and the calendar around now. */
-export type Reading = { micApps: MicApp[]; events: CalEvent[]; runningApps?: string[] }
+export type Reading = { micApps: MicApp[]; events: CalEvent[]; runningApps?: string[]; tencentRoom?: boolean }
 
 /**
  * Gathers the signals. The mic comes from micApps (the Mac's long-lived mic watch, #143), else a helper each time;
  * the calendar at most once a minute,
  * since it only matters near a start time. Failed owner checks skip the observation.
  */
-export function createSignals(d: { helper: Helper; micApps?: () => Promise<unknown>; events: (from: number, to: number) => Promise<CalEvent[]>; eventsTtlMs?: number }) {
+export function createSignals(d: { helper: Helper; micApps?: () => Promise<unknown>; tencentRoom?: () => Promise<boolean | undefined>; events: (from: number, to: number) => Promise<CalEvent[]>; eventsTtlMs?: number }) {
   let cache: { at: number; events: CalEvent[] } | undefined
   let override: Reading | undefined
   let revision = 0
@@ -29,6 +29,7 @@ export function createSignals(d: { helper: Helper; micApps?: () => Promise<unkno
     override(r: Reading | undefined) { override = r },
     async read(now: number): Promise<Reading> {
       if (override) return override
+      const tencentRoom = d.tencentRoom?.()
       let micApps: MicApp[] = []
       try {
         const raw = d.micApps ? await d.micApps() : await d.helper(['mic-apps'])
@@ -67,7 +68,7 @@ export function createSignals(d: { helper: Helper; micApps?: () => Promise<unkno
         const events = await d.events(now - 60 * MIN, now + 30 * MIN).catch(() => [])
         if (started === revision) cache = { at: now, events }
       }
-      return { micApps, events: cache?.events ?? [], runningApps }
+      return { micApps, events: cache?.events ?? [], runningApps, tencentRoom: await tencentRoom }
     },
   }
 }

@@ -485,9 +485,9 @@ export type TranscriptPartial = { meetingId: string; track: 'me' | 'them'; start
 
 /** What the small card at the top right of the screen shows */
 export type PromptView =
-  | { kind: 'start'; key: string; app: string | null; /** the event's title; empty when there is none */ title: string }
+  | { kind: 'start'; key: string; app: string | null; /** the event's title; empty when there is none */ title: string; screenOption?: boolean }
   | { kind: 'stop'; meetingId: string; title: string }
-export type PromptAction = 'take-notes' | 'close' | 'stop' | 'keep-going'
+export type PromptAction = 'take-notes' | 'record-screen' | 'close' | 'stop' | 'keep-going'
 
 /** A microphone on this Mac: its Core Audio UID, its name, and whether the Mac uses it now (Auto records with that one) */
 export type MicDevice = { id: string; name: string; isDefault: boolean }

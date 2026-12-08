@@ -30,10 +30,10 @@ export function helperPath(): string {
 }
 
 /** Runs yogurt-mac and keeps track of the ones still going, so quitting can end them (a question nobody answered waits) */
-export function createHelperRunner(path: () => string) {
+export function createHelperRunner(path: () => string, timeout = 150_000) {
   const running = new Set<ChildProcess>()
   const run: Helper = (args) => new Promise((resolve, reject) => {
-    const child = execFile(path(), args, { timeout: 150_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    const child = execFile(path(), args, { timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       running.delete(child)
       if (err) return reject(new Error(stderr.trim() || err.message))
       try { resolve(JSON.parse(stdout)) } catch { reject(new Error('The Mac helper gave an answer Yogurt could not read.')) }

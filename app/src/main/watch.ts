@@ -1,6 +1,7 @@
 import type { Meeting } from './store'
 import { callAppName, callGone, decide, ended, windowGone, WINDOW_GONE_MS, type Prompt, type Signals } from './detect'
 import type { Reading } from './detectSignals'
+import { TENCENT_MEETING, TENCENT_ROOM_KEY } from './tencentMeeting'
 
 /** Everything the watcher needs from outside, so tests and fake mode can stand in */
 export type WatchDeps = {
@@ -60,6 +61,8 @@ export class Watcher {
   private stopKeys = new Map<string, string[]>()
   /** apps whose call came back after its recording stopped as ended */
   private back = new Set<string>()
+  private tencentPresent = false
+  private tencentAbsentAt?: number
 
   constructor(private d: WatchDeps) {}
 
@@ -80,6 +83,8 @@ export class Watcher {
     this.idleMic.clear()
     this.dismissed.clear()
     this.joins.clear()
+    this.tencentPresent = false
+    this.tencentAbsentAt = undefined
   }
 
   /** the person closed the start card */
@@ -104,11 +109,26 @@ export class Watcher {
       const reading = await this.d.read(now)
       if (generation !== this.generation) return
       const rec = this.d.active()
-      const s: Signals = { ...reading, recording: !!rec }
+      const s: Signals = { ...reading, tencentRoom: this.observeTencentRoom(reading.tencentRoom, now), recording: !!rec }
       if (rec) this.recording(rec, s, now)
       else this.idle(s, now, this.wasRecording)
       this.wasRecording = !!rec
     } finally { this.busy = false }
+  }
+
+  private observeTencentRoom(present: boolean | undefined, now: number): boolean {
+    if (present !== false) {
+      this.tencentAbsentAt = undefined
+      if (present) this.tencentPresent = true
+    } else if (this.tencentPresent) {
+      this.tencentAbsentAt ??= now
+      if (now - this.tencentAbsentAt >= WINDOW_GONE_MS) {
+        this.tencentPresent = false
+        this.calls.delete(TENCENT_MEETING)
+        this.dismissed.delete(TENCENT_ROOM_KEY)
+      }
+    }
+    return this.tencentPresent
   }
 
   private idle(s: Signals, now: number, justStopped = false) {
@@ -132,6 +152,7 @@ export class Watcher {
     }
     this.back.clear()
     this.idleMic = new Set(s.micApps.flatMap((m) => callAppName(m.bundleId, s.runningApps) ?? []))
+    if (s.tencentRoom) this.idleMic.add(TENCENT_MEETING)
     const call = decide(s, now, new Set())
     this.idleCall = call?.app ? { app: call.app, at: now } : null
     for (const a of this.idleMic) { const c = this.calls.get(a); if (c) c.last = now }
@@ -178,6 +199,9 @@ export class Watcher {
     }
     const r = this.rec!
     if (r.stopped) return
+    // Tencent can replace the meeting window with a floating toolbar while sharing.
+    // The room signal is suitable for an offer, but its loss does not mean the call ended.
+    if (m.app === TENCENT_MEETING) return
     const onMic = !!m.app && s.micApps.some((a) => { const n = callAppName(a.bundleId, s.runningApps); return n && n === m.app })
     if (onMic) r.seen = true
     // Without a bound call app there is no mic-loss evidence to ask about.

@@ -115,6 +115,7 @@ import { quitCalledOff, quitting, recordingQuitGuard, started as startedAfterQui
 import { deleteRecording } from './deleteRecording'
 import { AUDIO_SCHEME, audioExts, createAudioHandler, playbackFile, trackFile, type AudioExt } from './audio'
 import { hookScreenRecording } from './screenRecording'
+import { readTencentRoom, TENCENT_MEETING } from './tencentMeeting'
 import { screenText } from './screenText'
 import { helperDecode, wavDecode } from './asr/backfill'
 import { finishQuit, hookUpdates, updateBuild, updatesOn } from './updates'
@@ -389,6 +390,7 @@ const macName = () => (isFake() ? process.env.YOGURT_FAKE_FULL_NAME ?? 'Sam Rive
 
 /** starting and pausing a recording the way home and the widget do, for AI apps (set once detection starts) */
 let recordingControls: { start(o: { eventId?: string; title?: string; folderId?: string }): Promise<StartResult>; pause(id: unknown, paused: unknown): boolean } | undefined
+let openMeetingScreenPicker = () => {}
 
 /** the processes of a call app on the mic at the last reading (set once detection starts): names come only from them (#98) */
 let micPidsNow: (app: string) => number[] = () => []
@@ -408,14 +410,17 @@ function startDetection() {
   if (isFake()) setHelper(fakeHelper)
   // Start the native watcher on the first authorized read, including after a quiet launch or re-enabling detection.
   let micWatch: ReturnType<typeof createMicWatch> | undefined
+  const tencentHelper = !isFake() && (process.platform === 'darwin' || process.platform === 'win32')
+    ? createHelperRunner(helperPath, 2500) : undefined
   const makeSignals = () => createSignals({ helper: runHelper, events: readCalendar,
+    tencentRoom: tencentHelper ? () => readTencentRoom(tencentHelper.run) : undefined,
     micApps: process.platform === 'darwin' && !isFake() ? () => {
       micWatch ??= createMicWatch({ start: spawnMicWatch(helperPath), poll: () => runHelper(['mic-apps']), recording: () => !!activeMeeting() })
       return micWatch.read()
     } : undefined,
   })
   let signals = makeSignals()
-  app.on('will-quit', () => micWatch?.stop())
+  app.on('will-quit', () => { micWatch?.stop(); tencentHelper?.killAll() })
   refreshCalendarConsumers = () => signals.invalidateCalendar()
   let lastReading: { micApps: MicApp[]; runningApps?: string[] } | undefined
   // yogurt-system (Windows, Linux) reads no single process yet; the Mac helper does
@@ -444,7 +449,14 @@ function startDetection() {
   onMeetingStop(() => { watcher.cleared() })
   const prompts = createPrompts({
     windowVisible: () => !!win && win.isVisible() && !win.isMinimized(),
-    takeNotes: (p) => begin({ title: p.title || t('{app} call', { app: p.app ?? '' }).trim(), event: p.event, app: p.app }),
+    takeNotes: (p) => {
+      if (p.app === TENCENT_MEETING) watcher.dismiss(p.key)
+      return begin({
+        title: p.title || (p.app === TENCENT_MEETING ? t('Tencent Meeting') : t('{app} call', { app: p.app ?? '' }).trim()),
+        event: p.event, app: p.app,
+      })
+    },
+    recordScreen: () => openMeetingScreenPicker(),
     stop: (id) => { stopMeeting(id, 'card') },
     dismissed: (key) => watcher.dismiss(key),
     keepGoing: () => watcher.keepGoing(),
@@ -457,6 +469,7 @@ function startDetection() {
     watcher.setDetectionEnabled(on)
     if (on) return
     micWatch?.stop()
+    tencentHelper?.killAll()
     micWatch = undefined
     signals = makeSignals()
     lastReading = undefined
@@ -723,6 +736,7 @@ app.whenReady().then(() => {
   const meetingDir = (id: string) => join(userDataDir(), 'meetings', id)
   const video = hookScreenRecording({
     window: () => win, dir: meetingDir, known: id => !!store.meeting(id), recording: () => !!activeMeeting(),
+    openWindow: showMain,
     start: async folderId => {
       const result = await recordingControls?.start({ folderId })
       return result && 'id' in result && !result.alreadyRecording ? result.id : null
@@ -730,6 +744,7 @@ app.whenReady().then(() => {
     changed: () => win?.webContents.send('meetings:changed'),
     fake: isFake(),
   })
+  openMeetingScreenPicker = video.openForMeeting
   onMeetingStop(m => video.stop(m.id))
   onRecordingEvent(event => {
     if (event.t === 'paused') video.pause(event.meetingId, event.paused)

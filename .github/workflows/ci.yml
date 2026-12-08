@@ -57,7 +57,7 @@ jobs:
       - name: End-to-end tests
         run: |
           if [ "$FULL_SUITE" = true ]; then pnpm -C app e2e --shard="$SHARD/4"
-          else pnpm -C app e2e modelProviders.spec.ts settingsSections.spec.ts transcript.spec.ts uploadTime.spec.ts updatePill.spec.ts
+          else pnpm -C app e2e modelProviders.spec.ts settingsSections.spec.ts tencentMeeting.spec.ts transcript.spec.ts uploadTime.spec.ts updatePill.spec.ts
           fi
         env:
           YOGURT_BACKGROUND: '0'

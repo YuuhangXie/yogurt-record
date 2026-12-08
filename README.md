@@ -33,7 +33,7 @@ Choose **Stable releases** or **Beta releases** under **Settings → Updates**. 
 - **Free and open source.** You can use Yogurt Record without an account.
 - **Who said what.** Yogurt Record names speakers from Zoom, Teams and Meet on Mac, Windows and Linux.
 - **Languages.** Pick any of 99 languages for meetings held in one, or Auto, which follows each side of the call in its own language and keeps up when someone switches languages mid-meeting.
-- **Recording reminders.** Yogurt Record offers to record when a supported call starts.
+- **Recording reminders.** Yogurt Record offers to record when a supported call starts. On macOS and Windows, the Tencent Meeting desktop app offers audio only or screen and audio when it shows its meeting controls. Enable **Settings → Notifications → Detect meetings automatically**, and on macOS grant Yogurt Accessibility access.
 - **Answers with sources.** Yogurt Record answers questions across meetings and links to the source.
 - **Folders and search.** You can find meetings by folder, title, notes or transcript.
 - **Copy and export.** You can copy notes or transcripts, or save both as Markdown.

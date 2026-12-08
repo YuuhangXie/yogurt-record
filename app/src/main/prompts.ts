@@ -6,14 +6,16 @@ import type { PromptAction, PromptView } from '../shared/types'
 import { t } from '../shared/i18n'
 import { floatingType, floatOverFullScreen } from './float'
 import { activeMeeting, onMeetingStop } from './meeting'
+import { TENCENT_MEETING } from './tencentMeeting'
 
 const BACKGROUND = process.env.YOGURT_BACKGROUND === '1'
-const ACTIONS: readonly string[] = ['take-notes', 'close', 'stop', 'keep-going'] satisfies PromptAction[]
+const ACTIONS: readonly string[] = ['take-notes', 'record-screen', 'close', 'stop', 'keep-going'] satisfies PromptAction[]
 
 /** the card at the top right: small, frameless, on top of everything, appears without taking focus from what the person is doing */
-function createCard(kind: PromptView['kind'], os = 'darwin'): BrowserWindow {
+function createCard(view: PromptView, os = 'darwin'): BrowserWindow {
+  const { kind } = view
   const { workArea } = screen.getPrimaryDisplay()
-  const width = 381, height = 60
+  const width = view.kind === 'start' && view.screenOption ? 478 : 381, height = 60
   const background = () => nativeTheme.shouldUseDarkColors ? '#29292B' : '#FFFFFF'
   // A Mac: the Take notes card is a non-activating panel like the widget, so clicking it (its X included) never makes
   // Yogurt the active app and brings its window forward. The stop card takes keyboard focus, so it stays a plain window.
@@ -43,6 +45,7 @@ export function createPrompts(d: {
   /** is a Yogurt window on screen? If not, a system notification says it too */
   windowVisible(): boolean
   takeNotes(p: Prompt): void
+  recordScreen?(): void
   stop(meetingId: string): void
   dismissed(key: string): void
   keepGoing(): void
@@ -74,6 +77,10 @@ export function createPrompts(d: {
     if (!v) return
     if (v.kind === 'start') {
       if (action === 'take-notes' && p) d.takeNotes(p)
+      else if (action === 'record-screen' && v.screenOption) {
+        d.dismissed(v.key)
+        d.recordScreen?.()
+      }
       else d.dismissed(v.key)
     } else if (activeMeeting()?.id === v.meetingId) {
       if (action === 'stop') d.stop(v.meetingId)
@@ -84,17 +91,17 @@ export function createPrompts(d: {
   const show = (v: PromptView) => {
     view = v
     if (card && !card.isDestroyed()) card.destroy()
-    card = createCard(v.kind, d.os)
+    card = createCard(v, d.os)
     card.on('closed', () => { card = undefined })
     // hidden in tests so no window pops up; the page still runs
     if (!BACKGROUND) card.once('ready-to-show', () => card?.showInactive())
     notice?.n?.close(); notice = null
     if (!d.windowVisible()) {
-      const title = v.kind === 'start' ? t('Take notes?') : t('Stop recording?')
-      const body = v.title || (v.kind === 'start' && v.app ? t('{app} call', { app: v.app }) : '')
+      const title = v.kind === 'start' ? v.screenOption ? t('Record this meeting?') : t('Take notes?') : t('Stop recording?')
+      const body = v.title || (v.kind === 'start' && v.app ? v.screenOption ? v.app : t('{app} call', { app: v.app }) : '')
       // clicking it says yes, for this card only (a newer card has its own)
       const mine = v
-      const click = () => { if (view === mine) act(mine.kind === 'start' ? 'take-notes' : 'stop') }
+      const click = () => { if (view === mine) act(mine.kind === 'start' ? mine.screenOption ? 'record-screen' : 'take-notes' : 'stop') }
       notice = { title, body, click }
       // test runs show none: the click is made through the fake hooks
       if (!BACKGROUND && Notification.isSupported()) {
@@ -110,7 +117,11 @@ export function createPrompts(d: {
   ipcMain.handle('prompt:act', (_e, action: unknown) => { if (ACTIONS.includes(action as PromptAction)) act(action as PromptAction) })
 
   return {
-    offer(p: Prompt) { prompt = p; show({ kind: 'start', key: p.key, app: p.app, title: p.title }) },
+    offer(p: Prompt) {
+      const screenOption = p.app === TENCENT_MEETING && !!d.recordScreen
+      prompt = p
+      show({ kind: 'start', key: p.key, app: screenOption ? t('Tencent Meeting') : p.app, title: p.title, ...(screenOption ? { screenOption } : {}) })
+    },
     askStop(m: Meeting) { prompt = null; show({ kind: 'stop', meetingId: m.id, title: m.title }) },
     hide: close,
     /** the recording stopped by itself because the call ended: no card, a notification while Yogurt is away; clicking it opens the note to resume */

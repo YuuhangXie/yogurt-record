@@ -1,7 +1,8 @@
 import type { CalEvent } from './calendar'
+import { TENCENT_MEETING, TENCENT_ROOM_KEY } from './tencentMeeting'
 
 export type MicApp = { bundleId: string; name: string; /** the process on the mic */ pid?: number; /** the window's title, when known */ title?: string }
-export type Signals = { micApps: MicApp[]; events: CalEvent[]; recording: boolean; /** owners confirmed by NSRunningApplication */ runningApps?: string[] }
+export type Signals = { micApps: MicApp[]; events: CalEvent[]; recording: boolean; runningApps?: string[]; tencentRoom?: boolean }
 export type Prompt = { key: string; /** the event's title; empty with no event (the window words it) */ title: string; app: string | null; event: CalEvent | null }
 /** keys of prompts the person closed */
 export type Dismissals = ReadonlySet<string>
@@ -117,6 +118,15 @@ export function matchEvent(events: CalEvent[], now: number): CalEvent | null {
 /** Should Yogurt offer to take notes now? A call app using the mic is the trigger; a meeting on the calendar alone waits for the call. */
 export function decide(s: Signals, now: number, recent: Dismissals): Prompt | null {
   if (s.recording) return null
+  if (s.tencentRoom && !recent.has(TENCENT_ROOM_KEY)) {
+    const event = matchEvent(s.events.filter(e => {
+      try {
+        const host = new URL(e.url ?? '').hostname
+        return host === 'meeting.tencent.com' || host === 'voovmeeting.com' || host.endsWith('.voovmeeting.com')
+      } catch { return false }
+    }), now)
+    return { key: TENCENT_ROOM_KEY, title: event?.title ?? '', app: TENCENT_MEETING, event }
+  }
   const event = matchEvent(s.events, now)
   for (const m of s.micApps) {
     const app = micApp(m.bundleId, s.runningApps)
