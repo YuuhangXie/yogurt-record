@@ -45,6 +45,9 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Build and load the macOS update bridge
+        if: matrix.shard == 1
+        run: node app/scripts/check-sparkle.mjs
       - name: Typecheck
         if: matrix.shard == 1
         run: pnpm -r typecheck

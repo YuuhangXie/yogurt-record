@@ -109,7 +109,7 @@ static void DeliverEvent(napi_env env, napi_value callback, void *context, void 
         reply(SPUUserUpdateChoiceInstall);
     } else {
         self.failure = @"The Sparkle feed does not match the selected release";
-        reply(state.stage == SPUUserUpdateStateInstalling ? SPUUserUpdateChoiceSkip : SPUUserUpdateChoiceDismiss);
+        reply(state.stage == SPUUserUpdateStageInstalling ? SPUUserUpdateChoiceSkip : SPUUserUpdateChoiceDismiss);
     }
 }
 

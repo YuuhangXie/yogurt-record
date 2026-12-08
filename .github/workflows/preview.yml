@@ -127,7 +127,7 @@ jobs:
           node scripts/asar-check.mjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar"
           node scripts/check-update-build.mjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar" "$PUBLISHED_BUILD" "$RELEASE"
           if [ "$PUBLISHED_BUILD" = true ]; then
-            node -e 'const b = require(require("node:path").resolve(process.argv[1])); if (!["start", "cancel", "install"].every(k => typeof b[k] === "function")) process.exit(1)' +              "dist/mac-arm64/Yogurt Record.app/Contents/Frameworks/yogurt-sparkle.node"
+            node scripts/check-sparkle.mjs "dist/mac-arm64/Yogurt Record.app"
           fi
           pnpm exec electron scripts/engine-smoke.cjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar"
       - name: Sign macOS updates
