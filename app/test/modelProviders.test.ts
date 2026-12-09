@@ -1,12 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { modelPreferences, ProviderError } from '../src/main/modelProviders/preferences'
+import { modelPreferences } from '../src/main/modelProviders/preferences'
 import { externalSummary } from '../src/main/modelProviders/summary'
 import { externalTranscript } from '../src/main/modelProviders/transcription'
 import { createSavedTranscriptions } from '../src/main/savedTranscription'
-import { transcriptionTimingSetting, loadSettings } from '../src/main/settings'
+import { transcriptionTimingSetting, loadSettings, updateSettings } from '../src/main/settings'
 import { openStore } from '../src/main/store'
 import { withoutTranscriptCopies } from '../src/shared/transcriptCopies'
 
@@ -19,17 +19,17 @@ it('starts both tasks locally and restores the saved external choice without exp
   const dir = mkdtempSync(join(tmpdir(), 'yogurt-models-'))
   try {
     const file = join(dir, 'settings.json')
-    const secrets = { seal: (key: string) => Buffer.from(key).toString('base64'), open: (value: string) => Buffer.from(value, 'base64').toString() }
-    const prefs = modelPreferences(file, secrets)
+    const prefs = modelPreferences(file)
     expect(prefs.get()).toMatchObject({ transcription: { mode: 'local' }, summary: { mode: 'local' } })
     expect(prefs.external('transcription')).toBeUndefined()
     expect(transcriptionTimingSetting(loadSettings(file))).toBe('live')
     prefs.save('transcription', { ...model, mode: 'external' })
-    const reopened = modelPreferences(file, secrets)
+    const reopened = modelPreferences(file)
     expect(reopened.external('transcription')).toEqual(model)
     expect(reopened.get()).toMatchObject({ transcription: { mode: 'external', hasKey: true }, summary: { mode: 'local', hasKey: false } })
     expect(JSON.stringify(reopened.get())).not.toContain(model.apiKey)
     expect(readFileSync(file, 'utf8')).not.toContain(model.apiKey)
+    if (process.platform !== 'win32') expect(statSync(join(dir, 'credentials.key')).mode & 0o777).toBe(0o600)
     expect(transcriptionTimingSetting(loadSettings(file))).toBe('after-call')
     expect(() => reopened.save('transcription', { ...model, endpoint: 'https://user:pass@workspace.example.com', mode: 'external' })).toThrow()
     reopened.save('transcription', { ...model, mode: 'local' })
@@ -52,21 +52,23 @@ it('uses the chosen summary endpoint and propagates an API failure', async () =>
   expect(onToken).toHaveBeenCalledTimes(1)
 })
 
-it('does not repeatedly prompt for a denied keychain read and allows an explicit test to retry', () => {
+it('keeps legacy credentials until a replacement is entered, and tests the new key without saving', () => {
   const dir = mkdtempSync(join(tmpdir(), 'yogurt-keychain-'))
   try {
     const file = join(dir, 'settings.json')
-    const secrets = { seal: () => 'sealed-test-value', open: vi.fn(() => { throw new ProviderError('keychain') }) }
-    modelPreferences(file, secrets).save('transcription', { ...model, mode: 'external' })
-    const prefs = modelPreferences(file, secrets)
     const input = { mode: 'external' as const, endpoint, model: model.model }
-    prefs.save('transcription', input)
-    expect(secrets.open).not.toHaveBeenCalled()
-    expect(() => prefs.external('transcription')).toThrow()
-    expect(() => prefs.external('transcription')).toThrow()
-    expect(secrets.open).toHaveBeenCalledTimes(1)
-    expect(() => prefs.candidate('transcription', input)).toThrow()
-    expect(secrets.open).toHaveBeenCalledTimes(2)
+    updateSettings(file, { modelProviders: { transcription: { ...input, sealedKey: 'legacy-ciphertext' } } })
+    const prefs = modelPreferences(file)
+    expect(prefs.get().transcription).toMatchObject({ ...input, hasKey: false, needsKey: true })
+    expect(() => prefs.external('transcription')).toThrow(expect.objectContaining({ reason: 'api-key-required' }))
+    expect(() => prefs.candidate('transcription', input)).toThrow(expect.objectContaining({ reason: 'api-key-required' }))
+    expect(() => prefs.save('transcription', input)).toThrow(expect.objectContaining({ reason: 'api-key-required' }))
+    expect(prefs.candidate('transcription', { ...input, apiKey: model.apiKey })).toEqual(model)
+    expect(existsSync(join(dir, 'credentials.key'))).toBe(false)
+    expect(loadSettings(file).modelProviders?.transcription?.sealedKey).toBe('legacy-ciphertext')
+    prefs.save('transcription', { ...input, apiKey: model.apiKey })
+    expect(modelPreferences(file).candidate('transcription', input)).toEqual(model)
+    expect(prefs.get().transcription).not.toHaveProperty('needsKey')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

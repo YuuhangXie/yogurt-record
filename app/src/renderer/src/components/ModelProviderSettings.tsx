@@ -4,7 +4,8 @@ import { MODEL_DEFAULTS, QWEN_FILE_MODEL, QWEN_LIVE_MODEL, type ModelTask, type 
 
 function message(result: ProviderResult, test: boolean): string {
   if (result.ok) return test ? t('Connection succeeded.') : t('Model preference saved.')
-  if (result.error === 'keychain') return t('Unlock your system keychain or re-enter the API key.')
+  if (result.error === 'api-key-required') return t('Re-enter and save your API key.')
+  if (result.error === 'storage') return t('The API key could not be saved on this computer.')
   if (result.error === 'authentication') return t('The provider rejected the API key. Check the key and endpoint.')
   if (result.error === 'unreachable') return t('The provider could not be reached. Check the endpoint and try again.')
   if (result.error === 'test-sample') return t('The speech test audio is missing from this app build.')
@@ -36,6 +37,7 @@ function ProviderEditor({ task, saved, onSaved }: { task: ModelTask; saved: Prov
     } finally { setRunning(null) }
   }
   const taskLabel = task === 'transcription' ? t('Transcription model') : t('Summary model')
+  const sameEndpoint = input.endpoint.trim().replace(/\/+$/, '') === saved.endpoint
   return <form className="settings-group provider-settings" data-testid={`model-provider-${task}`} onSubmit={event => { event.preventDefault(); void apply(false) }}>
     <div className="settings-row">
       <div className="settings-row-copy">
@@ -68,8 +70,9 @@ function ProviderEditor({ task, saved, onSaved }: { task: ModelTask; saved: Prov
         <p className="settings-description">{t('Long-file transcription uploads audio to Alibaba Cloud temporary storage.')}</p>
       </>}
       <label className="settings-label">{t('API key')}
-        <input className="settings-name-field" type="password" maxLength={4096} value={input.apiKey ?? ''} onChange={event => update({ apiKey: event.target.value })} placeholder={saved.hasKey && input.endpoint.trim().replace(/\/+$/, '') === saved.endpoint ? t('API key saved') : undefined} autoComplete="new-password" disabled={!!running} />
+        <input className="settings-name-field" type="password" maxLength={4096} value={input.apiKey ?? ''} onChange={event => update({ apiKey: event.target.value })} placeholder={saved.hasKey && sameEndpoint ? t('API key saved') : undefined} autoComplete="new-password" disabled={!!running} />
       </label>
+      {saved.needsKey && sameEndpoint && !feedback && !input.apiKey && <p className="settings-description">{t('Re-enter and save your API key.')}</p>}
     </div>}
     <div className="settings-row provider-actions">
       {feedback && <span className="settings-description" role={feedback.ok ? 'status' : 'alert'}>{feedback.text}</span>}

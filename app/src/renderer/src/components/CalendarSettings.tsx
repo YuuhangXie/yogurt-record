@@ -113,8 +113,8 @@ export function CalendarSettings({ connect = false, access, onAccessChanged }: {
           {!link && sys === 'granted' && !view.calendars.some((c) => !c.link) && <p className="settings-row settings-description">{t('No calendars found on this Mac.')}</p>}
           {view.calendars.map((c) => <label key={c.id} data-testid="calendar-choice" className="settings-row settings-calendar-choice">
             <span className="settings-calendar-dot" style={{ backgroundColor: c.color }} aria-hidden="true" />
-            <span className="settings-row-copy"><span className="settings-label">{c.name}</span><span className="settings-description block">{c.source}</span></span>
-            <Checkbox checked={c.enabled} disabled={busy || saving.has(c.id)} onChange={(e) => void choose(c.id, e.target.checked)} />
+            <span className="settings-row-copy"><span className="settings-label">{c.name}</span><span className="settings-description block">{c.needsReconnect ? t('Remove this calendar and add its link again.') : c.source}</span></span>
+            <Checkbox checked={c.enabled} disabled={busy || saving.has(c.id) || c.needsReconnect === true} onChange={(e) => void choose(c.id, e.target.checked)} />
             {c.link && <button type="button" data-testid="calendar-link-remove" className="workspace-button shrink-0" disabled={busy || saving.has(c.id)} onClick={(e) => { e.preventDefault(); void removeLink(c.id) }}>{t('Remove')}</button>}
           </label>)}</>}</LoadingContent>
         {view && view.status !== 'error' && <>

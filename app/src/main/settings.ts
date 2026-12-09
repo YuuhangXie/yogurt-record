@@ -10,10 +10,10 @@ import type { StoredProvider } from './modelProviders/preferences'
 export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what the person is called in their meetings; their Mac's full name when left out */ myName?: string
   /** the first-run questions were shown (answered or put off): never asked again */
   welcomed?: boolean
-  /** Windows and Linux: private calendar addresses (iCal), sealed with the system's keychain where it has one (calendarLink) */
+  /** Private calendar addresses (iCal), encrypted in the app profile. */
   calendarLinks?: Array<{ id: string; name: string; host: string; url: string }>
   granolaPromptHidden?: boolean
-  /** Ciphertext from Electron safeStorage. Never returned to the renderer. */
+  /** Encrypted API key and OAuth connection. Never returned to the renderer. */
   granolaKey?: string
   granolaConnection?: string
   /** An unfinished connected import. Zero means it can resume immediately. */

@@ -1,4 +1,4 @@
-import { ipcMain, safeStorage, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { setImmediate as yieldToWindow, setTimeout as delay } from 'node:timers/promises'
 import { GRANOLA_CSV_BYTES, type GranolaStatus, type GranolaMethod } from '../shared/granola'
 import { t } from '../shared/i18n'
@@ -7,6 +7,7 @@ import { Refusal, type Args } from './mcp/args'
 import { connectGranola, refreshGranola, GranolaReconnect, GranolaDenied, signInAgain, type GranolaConnection } from './granolaOAuth'
 import { GranolaLimit, granolaMcpItems } from './granolaMcp'
 import { loadSettings, updateSettings } from './settings'
+import { isLocalSecret, localSecrets } from './localSecrets'
 
 export function hookGranola(d: {
   settingsFile: string; window(): BrowserWindow | undefined; save(a: Args, fillMissingTranscript?: boolean): { already_imported?: boolean; id: string; title?: string }
@@ -17,7 +18,9 @@ export function hookGranola(d: {
   let cooldown: AbortController | undefined
   let connecting: AbortController | undefined
   const settings = () => loadSettings(d.settingsFile)
-  const state: GranolaStatus = { source: null, connected: !!settings().granolaConnection, notice: null, hasKey: !!settings().granolaKey, phase: 'idle', recent: [], cancelled: false, retryAt: null, available: null, result: null, error: null }
+  const secrets = localSecrets(d.settingsFile)
+  const initial = settings()
+  const state: GranolaStatus = { source: null, connected: isLocalSecret(initial.granolaConnection), notice: null, hasKey: isLocalSecret(initial.granolaKey), phase: 'idle', recent: [], cancelled: false, retryAt: null, available: null, result: null, error: null }
   let preview: { id: string; title: string }[] | null = null
   const changed = () => d.window()?.webContents.send('granola:changed')
   const handle = (channel: string, action: (arg: unknown) => unknown) => {
@@ -33,21 +36,13 @@ export function hookGranola(d: {
   handle('status', () => state)
 
   const keyFailure = () => new Refusal(t("Yogurt couldn't open secure storage."))
-  const secure = () => {
-    if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) throw keyFailure()
-  }
   const seal = (value: string) => {
-    secure()
-    try { return safeStorage.encryptString(value).toString('base64') } catch { throw keyFailure() }
-  }
-  const unseal = (value: string) => {
-    secure()
-    try { return safeStorage.decryptString(Buffer.from(value, 'base64')) } catch { throw keyFailure() }
+    try { return secrets.seal(value) } catch { throw keyFailure() }
   }
   const savedKey = () => {
     const sealed = settings().granolaKey
-    if (!sealed) throw new Refusal(t("Use a Granola API key with access to your notes."))
-    return unseal(sealed)
+    try { if (sealed) return secrets.open(sealed) } catch { state.hasKey = false }
+    throw new Refusal(t("Use a Granola API key with access to your notes."))
   }
   const forgetConnection = () => {
     updateSettings(d.settingsFile, { granolaConnection: undefined, granolaResumeAt: undefined })
@@ -134,14 +129,14 @@ export function hookGranola(d: {
     if (result.added || result.skipped || !result.failures.length) hide()
   }
   handle('connect', importAfterSignIn => job('connect', 'connecting', async () => {
-    secure()
+    try { secrets.prepare() } catch { throw keyFailure() }
     const attempt = new AbortController()
     connecting = attempt
     const signal = AbortSignal.any([attempt.signal, AbortSignal.timeout(300_000)])
     try {
       const connection = await connectGranola(url => shell.openExternal(url), signal)
       if (!signal.aborted) {
-        updateSettings(d.settingsFile, { granolaConnection: seal(JSON.stringify(connection)), granolaPromptHidden: true })
+        updateSettings(d.settingsFile, { granolaConnection: seal(JSON.stringify(connection)), granolaPromptHidden: true, granolaResumeAt: undefined })
         state.connected = true
       }
     } catch (e) { if (!attempt.signal.aborted) throw signal.aborted ? signInAgain() : e }
@@ -195,7 +190,8 @@ export function hookGranola(d: {
   const readConnected = async () => {
     const sealed = settings().granolaConnection
     if (!sealed) throw signInAgain()
-    let connection: GranolaConnection = JSON.parse(unseal(sealed))
+    let connection: GranolaConnection
+    try { connection = JSON.parse(secrets.open(sealed)) } catch { throw signInAgain() }
     if (!connection?.clientId || !connection.access) throw signInAgain()
     const known = savedDocuments()
     const items = await granolaMcpItems({
@@ -218,7 +214,7 @@ export function hookGranola(d: {
     await importItems(items, known)
   }
   handle('import-connected', () => job('connect', 'finding', importConnected))
-  if (state.connected && settings().granolaResumeAt != null) void job('connect', 'finding', importConnected)
+  if (state.connected && initial.granolaResumeAt != null) void job('connect', 'finding', importConnected)
   handle('api', () => job('key', 'importing', async () => {
     if (!preview) throw new Refusal(t("Use a Granola API key with access to your notes."))
     const api = granolaApi(savedKey(), undefined, undefined, operation?.signal)

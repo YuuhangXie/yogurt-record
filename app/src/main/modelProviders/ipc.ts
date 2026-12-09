@@ -1,4 +1,4 @@
-import { ipcMain, safeStorage, type BrowserWindow } from 'electron'
+import { ipcMain, type BrowserWindow } from 'electron'
 import { clipStart } from '../asr/speedCheck'
 import { wavBytes } from '../asr/transcribe'
 import type { ModelTask, ProviderInput, ProviderResult, SpeechScenario } from '../../shared/modelProviders'
@@ -26,14 +26,10 @@ async function result(run: () => void | Promise<void>): Promise<ProviderResult> 
 }
 
 export function hookModelProviders(file: string, window: () => BrowserWindow | null | undefined, changed: () => void) {
-  const ready = () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
-  const fail = () => { throw new ProviderError('keychain') }
-  const prefs = modelPreferences(file, {
-    seal: key => { if (!ready()) return fail(); try { return safeStorage.encryptString(key).toString('base64') } catch { return fail() } },
-    open: sealed => { if (!ready()) return fail(); try { return safeStorage.decryptString(Buffer.from(sealed, 'base64')) } catch { return fail() } },
-  })
+  const prefs = modelPreferences(file)
   const trusted = (event: Electron.IpcMainInvokeEvent) => {
-    if (event.sender !== window()?.webContents) throw new ProviderError('invalid')
+    const web = window()?.webContents
+    if (!web || event.sender !== web || event.senderFrame !== web.mainFrame) throw new ProviderError('invalid')
   }
   ipcMain.handle('model-providers:get', event => { trusted(event); return prefs.get() })
   ipcMain.handle('model-providers:save', (event, task: unknown, input: unknown) => result(() => {
