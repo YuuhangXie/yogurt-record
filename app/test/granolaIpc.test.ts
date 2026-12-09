@@ -1,10 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { connectGranola, refreshGranola } from '../src/main/granolaOAuth'
 import { granolaMcpItems, GranolaLimit } from '../src/main/granolaMcp'
-import { safeStorage } from 'electron'
+import { localSecrets } from '../src/main/localSecrets'
 import { hookGranola } from '../src/main/granolaIpc'
 import { loadSettings, updateSettings } from '../src/main/settings'
 import type { GranolaStatus } from '../src/shared/granola'
@@ -14,8 +14,6 @@ const handlers = new Map<string, (event: unknown, arg?: unknown) => unknown>()
 vi.mock('electron', () => ({
   shell: { openExternal:vi.fn() },
   ipcMain: { handle: (name: string, fn: (e: unknown, a: unknown) => unknown) => handlers.set(name, fn) },
-  safeStorage: { isEncryptionAvailable: vi.fn(() => true), getSelectedStorageBackend: () => 'gnome_libsecret',
-    encryptString: vi.fn(() => Buffer.from('sealed test value')), decryptString: vi.fn(() => 'fictional-key') },
 }))
 vi.mock('../src/main/granolaOAuth', async original => ({
   ...await original<typeof import('../src/main/granolaOAuth')>(), connectGranola:vi.fn(), refreshGranola:vi.fn(),
@@ -75,10 +73,10 @@ it('protects the key, rejects other frames, restores the saved key and removes i
   expect(status()).toMatchObject({ hasKey: true, available: 0 })
   expect(readFileSync(file, 'utf8')).not.toContain('fictional-key')
   expect(JSON.stringify(status())).not.toContain('sealed')
-  start(); await call('list'); expect(safeStorage.decryptString).toHaveBeenCalled()
+  start(); await call('list'); expect(status()).toMatchObject({ hasKey: true, available: 0 })
   call('remove'); start(); expect(status().hasKey).toBe(false)
   expect(readFileSync(file, 'utf8')).not.toContain('granolaKey')
-  vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValueOnce(false)
+  writeFileSync(join(dir, 'credentials.key'), 'invalid-key-file')
   await call('list', 'fictional-key')
   expect(status()).toMatchObject({ hasKey: false, available: null, error: expect.stringContaining('secure storage') })
 })
@@ -88,11 +86,10 @@ it('keeps tokens in secure storage, refreshes before import, preserves partial p
   vi.mocked(connectGranola).mockResolvedValueOnce(expired)
   await call('connect')
   expect(status().connected).toBe(true)
-  expect(safeStorage.encryptString).toHaveBeenCalledWith(JSON.stringify(expired))
+  expect(localSecrets(file).open(loadSettings(file).granolaConnection!)).toBe(JSON.stringify(expired))
   expect(readFileSync(file, 'utf8')).not.toContain('fictional-')
   expect(JSON.stringify(status())).not.toContain('fictional-')
   start()
-  vi.mocked(safeStorage.decryptString).mockReturnValueOnce(JSON.stringify(expired))
   vi.mocked(refreshGranola).mockResolvedValueOnce({...expired, access:'rotated-access', refresh:'rotated-refresh', expires:Date.now()+3_600_000})
   vi.mocked(granolaMcpItems).mockImplementationOnce(async options => {
     expect(await options.token(false)).toBe('rotated-access')
@@ -117,9 +114,21 @@ it('cancels browser sign-in without storing a late response or displaying an err
   expect(status().phase).toBe('connecting')
   call('cancel-connect')
   await pending
-  expect(safeStorage.encryptString).not.toHaveBeenCalled()
+  expect(loadSettings(file).granolaConnection).toBeUndefined()
   expect(status()).toMatchObject({connected:false,phase:'idle',cancelled:true,error:null})
   start(); expect(call('offer')).toBe(true)
+})
+
+it('lets legacy credential users reconnect without resuming an import with the old token', async () => {
+  updateSettings(file, { granolaKey: 'legacy-key', granolaConnection: 'legacy-connection', granolaResumeAt: 0 })
+  start()
+  expect(status()).toMatchObject({ connected: false, hasKey: false, phase: 'idle' })
+  expect(granolaMcpItems).not.toHaveBeenCalled()
+  const connection = { clientId: 'new-client', access: 'new-token' }
+  vi.mocked(connectGranola).mockResolvedValueOnce(connection)
+  await call('connect')
+  expect(localSecrets(file).open(loadSettings(file).granolaConnection!)).toBe(JSON.stringify(connection))
+  expect(loadSettings(file).granolaResumeAt).toBeUndefined()
 })
 
 it('matches a legacy compact document ID when importing the canonical UUID from CSV', async () => {
@@ -135,7 +144,6 @@ it('continues from browser sign-in through discovery, an hourly limit and the sa
   const retryAt = Date.now() + 50
   const connection = { clientId:'test-client', access:'fiction' }
   vi.mocked(connectGranola).mockResolvedValueOnce(connection)
-  vi.mocked(safeStorage.decryptString).mockReturnValueOnce(JSON.stringify(connection))
   let signalWaiting!: () => void
   const waiting = new Promise<void>(resolve => { signalWaiting = resolve })
   vi.mocked(granolaMcpItems).mockImplementationOnce(async options => {
@@ -162,7 +170,7 @@ it('continues from browser sign-in through discovery, an hourly limit and the sa
 
 it('restores a scheduled import on launch and lets Settings disconnect before the retry', async () => {
   const { updateSettings } = await import('../src/main/settings')
-  updateSettings(file, {granolaConnection:'sealed', granolaResumeAt:Date.now() + 60_000})
+  updateSettings(file, {granolaConnection:localSecrets(file).seal(JSON.stringify({ clientId: 'test-client', access: 'test-access' })), granolaResumeAt:Date.now() + 60_000})
   start()
   expect(status().phase).toBe('waiting')
   call('disconnect')
@@ -174,7 +182,6 @@ it('restores a scheduled import on launch and lets Settings disconnect before th
 it('stops reading the current batch when disconnected during a quota wait', async () => {
   const connection = {clientId:'fiction',access:'fiction'}
   vi.mocked(connectGranola).mockResolvedValueOnce(connection)
-  vi.mocked(safeStorage.decryptString).mockReturnValueOnce(JSON.stringify(connection))
   const later = vi.fn()
   vi.mocked(granolaMcpItems).mockImplementationOnce(async options => [
     {title:'First',read:async () => { await options.rateLimited!(Date.now()+60_000); return {summary:'First',source_id:'granola:first'} }},
@@ -190,9 +197,8 @@ it('stops reading the current batch when disconnected during a quota wait', asyn
 
 it('resumes an interrupted import on launch using the meetings that were already saved', async () => {
   const { updateSettings } = await import('../src/main/settings')
-  updateSettings(file, {granolaConnection:'sealed',granolaResumeAt:0})
+  updateSettings(file, {granolaConnection:localSecrets(file).seal(JSON.stringify({ clientId: 'test-client', access: 'test-access' })),granolaResumeAt:0})
   ids.add('granola:previous')
-  vi.mocked(safeStorage.decryptString).mockReturnValueOnce(JSON.stringify({clientId:'test-client',access:'test-access'}))
   vi.mocked(granolaMcpItems).mockImplementationOnce(async options => [
     {title:'Previous',duplicate:options.hasDocument('previous'),read:() => {throw Error('Already saved')}},
     {title:'Remaining',read:() => ({source_id:'granola:next',summary:'Remaining'})},
@@ -205,7 +211,6 @@ it('resumes an interrupted import on launch using the meetings that were already
 it('cancels an import without saving a late response, losing saved meetings or disconnecting', async () => {
   const connection = { clientId: 'fiction', access: 'fiction' }
   vi.mocked(connectGranola).mockResolvedValueOnce(connection)
-  vi.mocked(safeStorage.decryptString).mockReturnValueOnce(JSON.stringify(connection))
   let release!: () => void
   let reading!: () => void
   const second = new Promise<void>(resolve => { reading = resolve })
@@ -233,7 +238,7 @@ it('cancels an import without saving a late response, losing saved meetings or d
 
 it('cancels a quota wait without disconnecting or retrying later', async () => {
   const { updateSettings } = await import('../src/main/settings')
-  updateSettings(file, { granolaConnection: 'sealed', granolaResumeAt: Date.now() + 60_000 })
+  updateSettings(file, { granolaConnection: localSecrets(file).seal(JSON.stringify({ clientId: 'test-client', access: 'test-access' })), granolaResumeAt: Date.now() + 60_000 })
   start()
   expect(status().phase).toBe('waiting')
   call('cancel')
@@ -306,7 +311,7 @@ it('does not clear or save an API key when a cancelled lookup returns late', asy
 })
 it('does not clear if a validated API key cannot be stored securely', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ notes: [], hasMore: false, cursor: null })))
-  vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValueOnce(false)
+  writeFileSync(join(dir, 'credentials.key'), 'invalid-key-file')
   await call('list', 'fictional-key')
   expect(status().error).toContain('secure storage')
   expect(loadSettings(file).granolaPromptHidden).not.toBe(true)

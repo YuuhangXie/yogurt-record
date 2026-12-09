@@ -28,7 +28,7 @@ import { isAppRoute } from '../shared/routes'
 import { resumesNote } from '../shared/agendaNote'
 import { relaunchOptions, stripAppImageEnv } from './relaunch'
 import { capabilities, micListHelper, platformOf, supportedKinds } from '../shared/platform'
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, screen, session, shell } from 'electron'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import { basename, join } from 'node:path'
@@ -125,11 +125,11 @@ import { loadSparkleUpdater } from './sparkleUpdater'
 import { projectUpdateMirror } from '../shared/project'
 import { copyFile, mkdir, rename } from 'node:fs/promises'
 import type { NoteSaveResult, StartResult } from '../shared/types'
+import { localSecrets } from './localSecrets'
 
 // the transcript's player streams each meeting's audio from here; seeking needs stream support (before ready)
 protocol.registerSchemesAsPrivileged([{ scheme: AUDIO_SCHEME, privileges: { standard: true, secure: true, stream: true } }])
 
-// Electron also uses this name for its existing Safe Storage keychain item.
 app.setName('Yogurt')
 // Windows shows notifications only for an app with this id (the installer's shortcut carries the same one, electron-builder appId)
 if (process.platform === 'win32') app.setAppUserModelId('so.yogurt.app')
@@ -685,14 +685,16 @@ app.whenReady().then(() => {
   if (isFake()) setHelper(fakeHelper)
   // a moved or reinstalled Yogurt loses its login item: put it back if the person wanted it
   if (!isFake()) syncLoginItem(settings.openAtLogin)
-  // Windows and Linux: the calendar is a pasted private calendar address, kept sealed with the system keychain
-  // a Mac: the same links, next to its own calendars (Settings → Calendars → Add a calendar link)
-  // no keychain (Linux without a secret service): scrambled, not encrypted, so a secret isn't readable at a glance
-  const sealSecret = (plain: string) => (safeStorage.isEncryptionAvailable() ? `k:${safeStorage.encryptString(plain).toString('base64')}` : `b:${Buffer.from(plain).toString('base64')}`)
-  const openSecret = (sealed: string) => (sealed.startsWith('k:') ? safeStorage.decryptString(Buffer.from(sealed.slice(2), 'base64'))
-    : sealed.startsWith('b:') ? Buffer.from(sealed.slice(2), 'base64').toString() : sealed.replace(/^p:/, ''))
+  const settingsFile = join(userDataDir(), 'settings.json')
+  const calendarSecrets = localSecrets(settingsFile)
   const calendarLinks = caps.calendar ? createCalendarLinks({
-    file: join(userDataDir(), 'settings.json'), get: getCalendar, seal: sealSecret, open: openSecret,
+    file: settingsFile, get: getCalendar, seal: calendarSecrets.seal,
+    open: sealed => {
+      if (sealed.startsWith('b:')) return Buffer.from(sealed.slice(2), 'base64').toString('utf8')
+      if (sealed.startsWith('p:')) return sealed.slice(2)
+      if (/^https?:\/\//i.test(sealed)) return sealed
+      return calendarSecrets.open(sealed)
+    },
   }) : null
   if (calendarLinks) setCalendarLinkSource(calendarLinks, { alongside: !caps.calendarLink })
   const usedGranola = isFake() ? process.env.YOGURT_FAKE_GRANOLA === '1' : granolaUsed()
@@ -757,7 +759,6 @@ app.whenReady().then(() => {
   })
   storeRef = store
   store.markInterrupted()
-  const settingsFile = join(userDataDir(), 'settings.json')
   const initialSettings = loadSettings(settingsFile)
   if (!isFake() && initialSettings.spoken === undefined && !initialSettings.introSeen && !initialSettings.welcomed) {
     updateSettings(settingsFile, { spoken: 'multi' })
@@ -1551,9 +1552,10 @@ app.whenReady().then(() => {
   })
   const calendarList = async () => {
     const list = await calendars(), settings = loadSettings(settingsFile), hidden = settings.hiddenCalendarIds ?? []
-    const linkIds = new Set(calendarLinks?.list().map((l) => l.id) ?? [])
+    const links = new Map(calendarLinks?.list().map(l => [l.id, l]))
     return { status: calendarStatus(), systemStatus: systemCalendarStatus(), hideEventsWithoutCallLink: settings.hideEventsWithoutCallLink === true,
-      calendars: list.map((c) => ({ ...c, enabled: !hidden.includes(c.id), ...(linkIds.has(c.id) ? { link: true } : {}) })) }
+      calendars: list.map((c) => ({ ...c, enabled: !hidden.includes(c.id), ...(links.has(c.id) && { link: true }),
+        ...(links.get(c.id)?.needsReconnect && { needsReconnect: true }) })) }
   }
   ipcMain.handle('calendar:list', calendarList)
   ipcMain.handle('calendar:set-enabled', async (_e, id: unknown, enabled: unknown) => {

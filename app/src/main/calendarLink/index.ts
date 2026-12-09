@@ -8,7 +8,7 @@ import { icsFeed, type IcsFeed, type RawEvent } from './ics'
 /**
  * Calendar links: Windows and Linux have no system calendar Yogurt can read, so the person pastes their calendar's
  * private iCal address (Google's "Secret address in iCal format", Outlook's published calendar). It is kept only on
- * this computer, sealed with the system keychain where there is one, and read from here every few minutes. The events
+ * this computer, encrypted in the app profile, and read from here every few minutes. The events
  * come out in the Mac helper's shape, so the agenda, call detection and attendees work as on a Mac (calendar.ts).
  */
 
@@ -23,7 +23,7 @@ export const REFRESH_MS = 5 * 60_000
 export function createCalendarLinks(d: {
   file: string
   get: (url: string) => Promise<string>
-  /** keep the address from being readable in settings.json: the system keychain (safeStorage), or as it is without one */
+  /** Keep private addresses out of readable settings. */
   seal: (plain: string) => string
   open: (sealed: string) => string
   now?: () => number
@@ -58,7 +58,7 @@ export function createCalendarLinks(d: {
 
   return {
     /** the connected calendars, never their addresses */
-    list: () => stored().map(({ id, name, host }) => ({ id, name, host })),
+    list: () => stored().map(l => ({ id: l.id, name: l.name, host: l.host, ...(!urlOf(l) && { needsReconnect: true }) })),
     status: (): 'granted' | 'notDetermined' => (stored().length ? 'granted' : 'notDetermined'),
     async add(raw: string): Promise<AddResult> {
       const url = normalize(raw)

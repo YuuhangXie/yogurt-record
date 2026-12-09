@@ -107,7 +107,9 @@ const englishFallback = new Set([
   "Transcript and notes are sent to your OpenAI-compatible endpoint when generating a summary.",
   "Transcript text",
   "Transcription model",
-  "Unlock your system keychain or re-enter the API key.",
+  "Re-enter and save your API key.",
+  "The API key could not be saved on this computer.",
+  "Remove this calendar and add its link again.",
 ])
 const dir = join(__dirname, '../src/shared/locales')
 const load = (id: string): Record<string, Entry> => JSON.parse(readFileSync(join(dir, `${id}.json`), 'utf8'))

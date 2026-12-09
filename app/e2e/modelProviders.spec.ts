@@ -8,7 +8,7 @@ const main = join(import.meta.dirname, '../out/main/index.js')
 
 test('unlocks call-time transcription for a configured external streaming model and starts with the microphone off', { tag: '@windows' }, async () => {
   const profile = mkdtempSync(join(tmpdir(), 'yogurt-speech-timing-'))
-  const app = await electron.launch({ args: ['--use-mock-keychain', main], env: { ...process.env, YOGURT_FAKE: '1', YOGURT_USER_DATA: profile } })
+  const app = await electron.launch({ args: [main], env: { ...process.env, YOGURT_FAKE: '1', YOGURT_USER_DATA: profile } })
   try {
     const page = await app.firstWindow()
     await expect(page.getByTestId('home')).toBeVisible()
@@ -53,8 +53,10 @@ test('saves the selected provider across restarts and edits a saved transcript',
   const profile = mkdtempSync(join(tmpdir(), 'yogurt-providers-'))
   writeFileSync(join(profile, 'settings.json'), JSON.stringify({ welcomed: true }))
   const paths: string[] = []
+  const authorizations: (string | undefined)[] = []
   const api = createServer((request, response) => {
     paths.push(request.url ?? '')
+    authorizations.push(request.headers.authorization)
     request.resume()
     response.writeHead(200, { 'Content-Type': 'application/json' })
     response.end(JSON.stringify({ choices: [{ message: { content: 'OK.' } }] }))
@@ -76,6 +78,7 @@ test('saves the selected provider across restarts and edits a saved transcript',
     await summary.getByLabel('Summary model').selectOption('external')
     await summary.getByLabel('API endpoint').fill(`http://127.0.0.1:${address.port}/v1`)
     await summary.getByLabel('Model ID').fill('test-model')
+    await summary.getByLabel('API key').fill('fake-model-key')
     await summary.getByRole('button', { name: 'Test connection' }).click()
     await expect(summary.getByRole('status')).toHaveText('Connection succeeded.')
     expect(paths).toEqual(['/v1/chat/completions'])
@@ -89,6 +92,12 @@ test('saves the selected provider across restarts and edits a saved transcript',
     await page.evaluate(() => window.yogurt.nav.go('/settings/recording'))
     summary = page.getByTestId('model-provider-summary')
     await expect(summary.getByLabel('Summary model')).toHaveValue('external')
+    await expect(summary.getByLabel('API key')).toHaveValue('')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await summary.getByRole('button', { name: 'Test connection' }).click()
+      await expect(summary.getByRole('status')).toHaveText('Connection succeeded.')
+    }
+    expect(authorizations).toEqual(Array(3).fill('Bearer fake-model-key'))
     await page.evaluate(id => window.yogurt.nav.go('/note/' + id), meeting)
     await page.getByTestId('note-transcript-toggle').click()
     await page.getByTestId('transcript-review-toggle').click()
