@@ -32,9 +32,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -71,7 +71,7 @@ jobs:
           ls "$dir/app.asar.unpacked/node_modules/@node-llama-cpp"
           echo "ASAR=$dir/app.asar" >> "$GITHUB_ENV"
       - name: Model (cached)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/llm
           key: llm-${{ env.MODEL_SHA256 }}
