@@ -9,10 +9,10 @@ jobs:
   review:
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: current
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.baseline }}
           path: baseline
@@ -20,7 +20,7 @@ jobs:
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: baseline/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: baseline/.nvmrc
           cache: pnpm
@@ -37,7 +37,7 @@ jobs:
           YOGURT_SCRUB_REVIEW: before
           YOGURT_UI_REVIEW: before
         run: pnpm -C baseline/app exec playwright test scrubMotion.spec.ts firstRunPolish.spec.ts --workers=1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ui-before
