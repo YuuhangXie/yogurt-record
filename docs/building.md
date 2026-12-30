@@ -43,7 +43,10 @@ pnpm -C app e2e    # builds, then drives the app with Playwright in fake mode
 ```sh
 pnpm -C app build
 pnpm -C app exec electron-builder --mac dmg --arm64 --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false -c.extraMetadata.yogurtPreview=true
-# On Windows, package with --win --x64 --publish never -c.extraMetadata.yogurtPreview=true instead.
+# Windows
+pnpm -C app exec electron-builder --win --x64 --publish never -c.extraMetadata.yogurtPreview=true
+# Linux
+pnpm -C app exec electron-builder --linux AppImage --x64 --publish never -c.extraMetadata.yogurtPreview=true
 ```
 
 Installers land in `app/dist/`. The local Mac preview uses an ad-hoc signature. The local Windows preview is unsigned. Once a local Mac installer is verified, remove its generated `.app` under `app/dist/` and keep the `.dmg`. `app/scripts/release-mac.sh` removes its verified bundle automatically.
@@ -51,8 +54,15 @@ Installers land in `app/dist/`. The local Mac preview uses an ad-hoc signature. 
 ## CI and release
 
 - **CI** runs type checking, unit tests and desktop smoke tests on pull requests and changes to `main`. Select **Run all macOS desktop specs** on a manual run for the full suite.
-- **Preview builds** builds Apple Silicon macOS and Windows x64 installers on demand in GitHub Actions. Download the installers under **Artifacts** after the smoke checks pass.
-- **Release** verifies that an annotated release tag matches `app/package.json` and points to a commit on `main`. A feature preview tag such as `v0.4.0-beta.1` publishes a GitHub prerelease with both installers and checksums after the package checks pass. A stable tag builds signed Windows packages and stages a draft with checksums. To also publish a signed, notarized Mac build on stable tags, set the repository variable `YOGURT_INCLUDE_MAC_STABLE=true` after configuring Apple credentials. Beta tags still build both platforms. Downloads use GitHub by default.
+- **Preview builds** packages Windows x64, macOS Apple Silicon and Linux x86_64 on their own runners. Run this workflow manually to download temporary installers from **Artifacts**. Preview builds have in-app updates disabled.
+- **Release** verifies that the annotated tag matches `app/package.json` and points to a commit on `main`. Every beta and stable tag builds all three desktop packages and runs the packaged helper checks. Beta tags publish a prerelease. Stable tags stage a draft for review.
+- The release job uses the Actions secret `YOGURT_RELEASE_MANIFEST_KEY` for Sparkle and the release manifest. Its public key must match the one bundled with the app. One list drives the SHA-256 sums, signed manifest and uploads. A missing package or an AppImage feed with a different version, path or SHA-512 prevents publication.
+
+| Platform | Required downloads and updates |
+| --- | --- |
+| Windows x64 | `Yogurt-windows-x64.exe`. Signed Windows releases also include a setup alias and `latest.yml`. |
+| macOS ARM64 | `Yogurt-mac-arm64.dmg`, `Yogurt-mac-arm64.zip`, `sparkle.xml` and `sparkle-github.xml`. A notarized stable release also includes `latest-mac.yml`. |
+| Linux x86_64 | `Yogurt-linux-x86_64.AppImage` and `latest-linux.yml`. Launch the AppImage directly to use its update feed. |
 
 For each feature release, merge a version bump and run `sh app/scripts/release.sh X.Y.Z-beta.N` from an up-to-date `main`. For a stable release, use `sh app/scripts/release.sh X.Y.Z`, then review and publish the draft. If a package check fails, fix the setup and rerun before publishing.
 
@@ -65,9 +75,9 @@ Configure signing credentials before distributing notarized Mac packages and sig
 
 Put signing configuration in the `release-signing` environment when the repository plan supports it. The Apple credentials can also be set as repository Actions secrets. Use a **Developer ID Application** certificate and export it with its private key as a password-protected `.p12`.
 
-Set the repository Actions variable `YOGURT_NOTARIZE_MAC_PRERELEASES` to `true` once the Apple credentials are in place. Beta tags will produce a signed and notarized Mac installer without requiring Windows signing. The build validates the notarization tickets and Gatekeeper status for the app and disk image before publishing the installer. Without Apple credentials, beta tags use ad-hoc Mac signing and macOS can require a first-launch exception.
+Set `YOGURT_NOTARIZE_MAC_STABLE=true` for Apple signing and notarization of stable packages. The older `YOGURT_INCLUDE_MAC_STABLE=true` also requests notarization if the new setting is absent. Use `YOGURT_NOTARIZE_MAC_PRERELEASES=true` for beta tags. Without notarization, macOS builds use an ad-hoc signature and may require first-launch approval. Both modes verify the app and disk image and sign Sparkle updates.
 
-For a signed stable Windows release, configure Azure Artifact Signing with a federated identity for this repository and environment. For a Windows-only release without publisher signing, set the Actions variable `YOGURT_UNSIGNED_WINDOWS_TAG` to the exact tag, such as `v0.4.0`, before pushing it. Keep `YOGURT_INCLUDE_MAC_STABLE` off. The workflow still signs the update manifest, stages a draft and leaves publication to the maintainer. Verify the installer and remove the variable after the release. A signing failure never selects this path automatically.
+Set `YOGURT_WINDOWS_SIGNING=azure` for publisher signing of stable Windows builds. Set it to `unsigned` to build without a Windows publisher certificate. If unset, Azure signing is required unless `YOGURT_UNSIGNED_WINDOWS_TAG` matches this exact tag. Windows betas omit publisher signing. A requested signing or notarization failure stops the release. These settings have no effect on the set of platforms built.
 
 The Windows CI installer check on this repository upgrades a checksum-pinned beta.15 installation in a disposable runner profile. It checks a synthetic meeting with manual corrections and a custom model folder after restart. The script resets the profile and should only run on a disposable machine.
 

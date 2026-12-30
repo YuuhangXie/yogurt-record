@@ -775,7 +775,8 @@ function Updates() {
             <span className="settings-select-wrap">
               <select id="settings-update-channel" data-testid="updates-channel" className="settings-select"
                 aria-describedby="settings-update-channel-description" value={status.channel}
-                disabled={change.busy('updates-save-retry')} onChange={e => choose(e.target.value as UpdateChannel)}>
+                disabled={change.busy('updates-save-retry') || (status.appImage && ['checking', 'downloading', 'ready'].includes(status.state))}
+                onChange={e => choose(e.target.value as UpdateChannel)}>
                 <option value="stable">{t('Stable releases')}</option>
                 <option value="beta">{t('Beta releases')}</option>
               </select>
@@ -790,7 +791,7 @@ function Updates() {
               <span className="settings-toggle-knob" />
             </SettingsToggle>
           </div>
-          <form className="settings-row" onSubmit={event => { event.preventDefault(); saveMirror() }}>
+          {!status.appImage && <form className="settings-row" onSubmit={event => { event.preventDefault(); saveMirror() }}>
             <div className="settings-row-copy">
               <label htmlFor="settings-update-mirror" className="settings-label">{t('App update mirror')}</label>
               <p id="settings-update-mirror-description" className="settings-description">{t('Updates use GitHub by default. Enter an HTTPS address to use a custom mirror.')}</p>
@@ -800,7 +801,7 @@ function Updates() {
             <button data-settings-item type="submit" className="workspace-button settings-action" disabled={mirror.trim() === (status.mirror ?? '') || change.busy('updates-save-retry')}>
               {t('Save')}
             </button>
-          </form>
+          </form>}
         </>}
 
         {status && <div className="settings-row">

@@ -105,6 +105,9 @@ export async function hookUpdates(d: {
   let progress: number | undefined
   let downloadFailed = false
   let nativeChecking = false
+  // Linux AppImages use electron-updater's GitHub feed. Other platforms
+  // select a platform asset and can also use an optional mirror.
+  const appImage = !!d.native && !d.asset && !d.fake
   const selectedChannel = (): UpdateChannel => {
     const saved = loadSettings(d.file).updateChannel
     return saved === 'stable' || saved === 'beta' ? saved : runningVersion.includes('-beta.') ? 'beta' : 'stable'
@@ -113,7 +116,7 @@ export async function hookUpdates(d: {
     settings.updateMirror === undefined ? d.defaultMirror : settings.updateMirror ?? undefined
   const status = (): UpdateStatus => {
     const settings = loadSettings(d.file)
-    return { version: runningVersion, available: d.available || !!d.fake, on: autoUpdateOn(settings), channel: selectedChannel(), state, next,
+    return { version: runningVersion, appImage, available: d.available || !!d.fake, on: autoUpdateOn(settings), channel: selectedChannel(), state, next,
       mirror: selectedMirror(settings), modelSource: settings.modelDownloadSource ?? 'auto', progress: state === 'downloading' ? progress : undefined,
       install: state === 'ready' ? staged && d.asset?.endsWith('.dmg') ? 'open' : 'restart' : undefined,
       downloadFailed, dismissed: !!next && next === dismissedVersion }
@@ -138,7 +141,9 @@ export async function hookUpdates(d: {
     return status()
   })
   ipcMain.handle('updates:set-channel', (_e, channel: unknown) => {
-    if (!(d.asset || d.fake) || (channel !== 'stable' && channel !== 'beta') || selectedChannel() === channel) return status()
+    // Avoid accepting a change while the native downloader owns the old channel.
+    if (appImage && (nativeChecking || state === 'downloading' || state === 'ready')) return status()
+    if (!(d.asset || d.fake || appImage) || (channel !== 'stable' && channel !== 'beta') || selectedChannel() === channel) return status()
     updateSettings(d.file, { updateChannel: channel, lastUpdateCheck: undefined })
     pending?.abort()
     pending = undefined
@@ -277,6 +282,7 @@ export async function hookUpdates(d: {
   const checkNative = () => {
     if (!updater) return
     nativeChecking = true
+    if (appImage) updater.allowPrerelease = selectedChannel() === 'beta'
     void updater.checkForUpdates().then(result => {
       if (result === null && nativeChecking) nativeFallback('error')
     }).catch(() => { if (nativeChecking) nativeFallback('error') })
@@ -285,7 +291,7 @@ export async function hookUpdates(d: {
     if (!d.available || d.fake || nativeChecking || pending || transfer || state === 'ready' || state === 'downloading') return
     if (!manual && !autoUpdateOn(loadSettings(d.file))) return
     if (d.asset) void checkRelease(d.asset)
-    else if (autoUpdateOn(loadSettings(d.file))) checkNative()
+    else checkNative()
   }
   const checkIfDue = () => {
     const s = loadSettings(d.file)
@@ -339,7 +345,7 @@ export async function hookUpdates(d: {
     updater = (await import('electron-updater')).default.autoUpdater
     updater.autoDownload = true
     updater.autoInstallOnAppQuit = autoUpdateOn(loadSettings(d.file))
-    updater.allowPrerelease = false
+    updater.allowPrerelease = appImage && selectedChannel() === 'beta'
     updater.allowDowngrade = false
     updater.logger = null
     updater.on('checking-for-update', () => set('checking'))

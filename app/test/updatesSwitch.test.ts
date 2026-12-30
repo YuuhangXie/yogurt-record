@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -105,4 +105,36 @@ it('a feed that fails to arrive is tried again, and turning updates off stops th
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000)
     expect(updater.checkForUpdates).toHaveBeenCalledTimes(2)
   } finally { vi.clearAllTimers(); vi.useRealTimers() }
+})
+
+it('AppImage checks use the chosen channel and still allow manual checks when automatic updates are off', async () => {
+  vi.useFakeTimers()
+  const dir = mkdtempSync(join(tmpdir(), 'yogurt-appimage-'))
+  try {
+    updater.removeAllListeners()
+    updater.checkForUpdates.mockClear()
+    const { hookUpdates } = await import('../src/main/updates')
+    const file = join(dir, 'settings.json')
+    const { saveSettings, loadSettings } = await import('../src/main/settings')
+    saveSettings(file, { autoUpdate: false })
+    await hookUpdates({ file, native: true, available: true, recording: () => false })
+    const channel = (value: string) => handlers.get('updates:set-channel')!({}, value)
+    expect(handlers.get('updates:status')!()).toMatchObject({ appImage: true, channel: 'stable' })
+    expect(channel('beta')).toMatchObject({ channel: 'beta' })
+    expect(updater.checkForUpdates).not.toHaveBeenCalled()
+    handlers.get('updates:check')!()
+    expect(updater.checkForUpdates).toHaveBeenCalledOnce()
+    expect(updater).toMatchObject({ allowPrerelease: true, allowDowngrade: false, autoInstallOnAppQuit: false })
+    expect(channel('stable')).toMatchObject({ channel: 'beta' })
+    updater.emit('update-not-available')
+    expect(channel('stable')).toMatchObject({ channel: 'stable' })
+    expect(loadSettings(file).updateChannel).toBe('stable')
+    handlers.get('updates:check')!()
+    expect(updater).toMatchObject({ allowPrerelease: false, allowDowngrade: false })
+  } finally {
+    updater.removeAllListeners()
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
