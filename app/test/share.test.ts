@@ -184,3 +184,43 @@ describe('share:save', () => {
     expect(writeFile).not.toHaveBeenCalled()
   })
 })
+
+describe('Windows meeting files', () => {
+  beforeEach(() => {
+    segments = [
+      { id: 8, meetingId: 'm', track: 'them', startMs: 3600123, endMs: 3601987, text: '确认 API <&> 登录。', speaker: '李敏' },
+      { id: 9, meetingId: 'm', track: 'me', startMs: 10, endMs: 100, text: '回声', speaker: 'me', hidden: true },
+    ]
+  })
+
+  it('writes a real Word document with corrected speakers, escaped text and no hidden echoes', async () => {
+    const yauzl = (await import('yauzl')).default
+    const file = state.dialog.filePath = join(dir, '会议记录.docx')
+    expect(await call('share:save', 'm', 'mine', 'docx')).toBe('saved')
+    const zip = await yauzl.openPromise(file, { lazyEntries: true })
+    let xml = ''
+    for await (const entry of zip.eachEntry()) {
+      if (entry.fileName !== 'word/document.xml') continue
+      const data = await zip.openReadStreamPromise(entry)
+      data.setEncoding('utf8')
+      for await (const chunk of data) xml += chunk
+    }
+    for (const s of ['Sync', 'my line', '李敏', '确认 API &lt;&amp;&gt; 登录。']) expect(xml).toContain(s)
+    expect(xml).not.toContain('回声')
+  })
+
+  it('uses millisecond SRT timings and exports plain text with Windows line endings', async () => {
+    const file = state.dialog.filePath!
+    expect(await call('share:save', 'm', 'mine', 'srt')).toBe('saved')
+    expect(readFileSync(file, 'utf8')).toBe('\ufeff1\r\n01:00:00,123 --> 01:00:01,987\r\n李敏  确认 API <&> 登录。\r\n')
+    expect(await call('share:save', 'm', 'mine', 'txt')).toBe('saved')
+    const plain = readFileSync(file, 'utf8')
+    expect(plain).toMatch(/^\ufeffSync\r\n/)
+    expect(plain).toContain('李敏')
+    expect(plain).not.toContain('回声')
+    segments = []
+    expect(await call('share:save', 'm', 'mine', 'srt')).toBe('failed')
+    expect(await call('share:save', 'm', 'mine', '../exe')).toBe('failed')
+    expect(readFileSync(file, 'utf8')).toBe(plain)
+  })
+})

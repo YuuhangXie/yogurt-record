@@ -14,6 +14,7 @@ export function TranscriptionControl({state,onStop}:{state:TranscriptionState;on
 }
 
 export type TranscriptNotice =
+  | { kind: 'live'; state: import('../../../shared/types').LiveSpeechStatus }
   | { kind: 'after-call' }
   | { kind: 'manual-call' }
   | { kind: 'waiting'; state: 'waiting-model' | 'waiting-recording' }
@@ -27,6 +28,18 @@ export function transcriptionNotice(state: TranscriptionState | null | undefined
 }
 
 export function TranscriptionNotice({ notice, centered, hasLines }: { notice: TranscriptNotice; centered: boolean; hasLines: boolean }) {
+  if (notice.kind === 'live') {
+    const text = {
+      connecting: t('Connecting to live transcription…'),
+      ready: t('Live transcription is on. The transcript will be finalized after recording.'),
+      retrying: t('Live transcription disconnected. Reconnecting while recording continues.'),
+      configuration: t('Check the live model and API key. Recording continues without this preview.'),
+    }[notice.state]
+    return <p role="status" data-testid="live-speech-status" className="transcription-notice text-xs text-muted">
+      {text}
+      {notice.state === 'configuration' && <button type="button" className="ghost-btn ms-2" onClick={() => window.yogurt.nav.go('/settings/recording')}>{t('Model settings')}</button>}
+    </p>
+  }
   if (notice.kind === 'retained-edits') return <p role="status" data-testid="transcript-retained-edits" className="transcription-notice text-xs text-muted">
     {t('Retranscription finished. Your previous text and speaker assignments were kept where the edits could not be matched.')}
   </p>

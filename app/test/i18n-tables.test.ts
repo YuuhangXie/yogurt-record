@@ -8,6 +8,15 @@ import { i18nKeys } from '../scripts/i18n-keys.mjs'
 const keys: string[] = i18nKeys()
 // Yogurt Record's model settings, transcript editor and update channels ship in English and Chinese.
 const englishFallback = new Set([
+  "Connecting to live transcription…",
+  "Live transcription is on. The transcript will be finalized after recording.",
+  "Live transcription disconnected. Reconnecting while recording continues.",
+  "Check the live model and API key. Recording continues without this preview.",
+  "Audio and MP4 video",
+  "Only the AAC audio track will be imported. Video stays in the original file.",
+  "Save Word document…",
+  "Save plain text…",
+  "Save subtitles…",
   "Open now and transcribe when ready",
   "Preparing local transcription",
   "Local speech model unavailable. Recording is still available.",

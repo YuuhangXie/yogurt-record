@@ -85,6 +85,7 @@ export function startMeeting(p: { title: string; event: CalEvent | null; app: st
     ...(p.event ? { eventStartedAt: p.event.start, eventEndedAt: p.event.end, eventTitle: p.event.title, ownEmail: p.event.ownEmail ?? null,
       ...(p.event.calendar ? { eventCalendarName: p.event.calendar.name, eventCalendarSource: p.event.calendar.source } : {}) } : {}),
     app: p.app, attendees: p.event?.attendees ?? [], state: 'recording', ...recordingMode(), folderId: p.folderId,
+    expectedSpeakerCount: p.audio?.expectedSpeakerCount,
   })
   active = m
   clock = { startedAt: Date.now(), before: 0, pausedAt: null, pausedMs: 0, measured: false }

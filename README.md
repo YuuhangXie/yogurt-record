@@ -40,7 +40,7 @@ Yogurt verifies the manifest against its bundled release public key and validate
 
 - **Live transcripts.** The default local model turns speech into text as you talk. With a configured Qwen streaming model, the app can show a cloud preview and finalize the transcript and speaker groups after recording.
 - **Microphone control.** In **Settings → Recording → Record microphone**, choose whether new recordings include your microphone. The in-call microphone control also lets you change it during a recording.
-- **Screen and window recording.** On Mac and Windows, use the menu beside **Record** to choose a display or app window. The recording shows the live transcript when the selected transcription mode supports it. Play the saved video with subtitles from the transcript.
+- **Screen and window recording.** On Mac and Windows, use the menu beside **Record** to choose a display or app window. Enter a speaker count in the picker or adjust it under Speaker groups during a recording. The live transcript shows connection and configuration issues when an external streaming model is selected. Play the saved video with subtitles from the transcript.
 - **Windows audio scope.** In the screen picker choose all system sound, no system sound, or the selected window's app on Windows build 20348 or newer. The app option includes child processes, which can include multiple browser tabs. It never widens capture if the selected app is unavailable. Check the microphone separately. Separate audio processes outside the selected tree may be missed.
 - **Record before setup finishes.** Enter the workspace while the local models download. A recording made before local speech recognition is ready waits for the model, unless transcription is set to manual. Chinese installations prioritize multilingual Whisper.
 - **Long Qwen recordings.** Enter a total speaker count including yourself if you speak. A padded silent mic is skipped. An active mic reserves one speaker. The remote count is a hint. A rejected track can use the configured short model independently. Retrying an interrupted second track can reuse the remote result in the same app session.
@@ -53,7 +53,8 @@ Yogurt verifies the manifest against its bundled release public key and validate
 - **Recording reminders.** Yogurt Record offers to record when a supported call starts. On macOS and Windows, the Tencent Meeting desktop app offers audio only or screen and audio when it shows its meeting controls. Enable **Settings → Notifications → Detect meetings automatically**, and on macOS grant Yogurt Accessibility access.
 - **Answers with sources.** Yogurt Record answers questions across meetings and links to the source.
 - **Folders and search.** You can find meetings by folder, title, notes or transcript.
-- **Copy and export.** You can copy notes or transcripts, or save both as Markdown.
+- **Copy and export.** Save the displayed notes and corrected transcript as Word (.docx), UTF-8 text or Markdown. Export timed SRT subtitles separately. Hidden echoes are omitted.
+- **Search Chinese meetings.** Ask about a known speaker and a local date range in Chinese, for example “上周张三提到的错误码是什么？”.
 - **Local MCP server.** When you turn this on, apps on your computer can read your notes, transcripts, saved audio and each meeting's calendar details (attendees' names and emails).
 - **Automatic stop.** By default, Yogurt Record stops recording when it detects that your call has ended. A recording you start yourself with New note asks first instead, since it may not be a call.
 
@@ -73,7 +74,7 @@ Set an external Qwen endpoint and API key in **Settings → Recording → Model 
 
 - **Real-time transcription**. Enter `qwen-audio-3.1-asr-flash-streaming` and select **During the call** to see a preview while recording. Final speaker groups are produced from the saved audio.
 - **Short-file transcription**. `qwen-audio-3.1-asr-flash` processes saved audio in shorter overlapping requests and can show draft text as results arrive.
-- **Long-file transcription**. When configured, `qwen-audio-3.1-asr-flash-filetrans` is preferred for recordings at least five minutes long or recordings with an expected speaker count. When the entire meeting is on one audio track, the configured speaker count is passed to Qwen. For speaker separation, recordings over two hours use the short-file route. The asynchronous route uses Alibaba Cloud temporary storage in addition to the inference endpoint. The **Test connection** button uses a bundled public audio sample.
+- **Long-file transcription**. When configured, `qwen-audio-3.1-asr-flash-filetrans` is preferred for recordings at least five minutes long or recordings with an expected speaker count. The count hint applies to the remote audio after reserving one person for an active microphone. For speaker separation, recordings over two hours use the short-file route. The asynchronous route uses Alibaba Cloud temporary storage in addition to the inference endpoint. The **Test connection** button uses a bundled public audio sample.
 
 In **Settings → Recording & Notes → Model providers**, you can choose a local model or an external API separately for transcription and summaries. External transcription uses a Qwen speech endpoint and shows results as they arrive. External summaries send the transcript and notes to your OpenAI-compatible endpoint. Your selection is saved across restarts.
 
@@ -157,7 +158,7 @@ When uploading a recording, you can enter the expected speaker count. Open **Spe
 
 <br>
 
-> Yes. Use **Upload a file** to add an MP3, M4A or WAV recording. Yogurt Record transcribes it on your computer and writes notes, the same as for a live meeting.
+> Yes. Use **Upload a file** for MP3, M4A, WAV or non-fragmented MP4 with a single AAC audio track. Only the audio from the MP4 is imported. Your selected transcription and summary settings apply.
 
 </details>
 

@@ -846,8 +846,8 @@ app.whenReady().then(() => {
       ui: () => localeOf(loadSettings(join(userDataDir(), 'settings.json')), systemLocale()), last: () => store.lastLanguage(),
       ...(isFake() ? { locales: async () => ({ available: true, supported: ['en-US', 'es-ES'], installed: ['en-US'] }), install: async () => true } : {}),
     } })
-  const previewLive = hookExternalLive(() => externalLiveTranscription(loadSettings(settingsFile)) ? providerPreferences.external('transcription') : undefined,
-    id => win?.webContents.send('transcript:draft', id))
+  const { preview: previewLive, status: liveSpeechStatus } = hookExternalLive(() => externalLiveTranscription(loadSettings(settingsFile)) ? providerPreferences.external('transcription') : undefined,
+    id => win?.webContents.send('transcript:draft', id), () => win?.webContents.send('meetings:changed'))
   ipcMain.handle('transcript:draft',(e,id:unknown)=>{
     if(e.sender!==win?.webContents||!isId(id))return []
     const live = previewLive(id)
@@ -1467,7 +1467,7 @@ app.whenReady().then(() => {
   ipcMain.handle('meetings:get', (_e, id: unknown) => {
     const m = isId(id) ? getMeeting(id) : undefined
     if (m) store.noteOpened(m.id)
-    return m && { ...m, ...(recordingPaused(m.id) ? { paused: true } : {}), ...(previewLive(m.id) ? { liveExternalPreview: true } : {}), ...(video.active(m.id) ? { recordingScreen: true } : {}) }
+    return m && { ...m, ...(recordingPaused(m.id) ? { paused: true } : {}), ...(previewLive(m.id) ? { liveExternalPreview: true, liveSpeechStatus: liveSpeechStatus(m.id) } : {}), ...(video.active(m.id) ? { recordingScreen: true } : {}) }
   })
   // the person's own title for a note
   ipcMain.handle('meetings:rename', (_e, id: unknown, title: unknown) => { if (isId(id) && typeof title === 'string') renameMeeting(id, title) })

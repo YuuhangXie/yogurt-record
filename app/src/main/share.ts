@@ -1,7 +1,8 @@
 import { app, clipboard, ClipboardItem, dialog, ipcMain, ShareMenu, type BrowserWindow } from 'electron'
 import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { fileNameFor, toClipboard, toMarkdownFile, transcriptClipboard } from '../shared/exportNotes'
+import { fileNameFor, toClipboard, transcriptClipboard } from '../shared/exportNotes'
+import { exportMeeting } from './meetingFiles'
 import type { Store } from './store'
 import { isFake } from './paths'
 import { t } from '../shared/i18n'
@@ -46,13 +47,16 @@ export function hookShare(d: { store: Pick<Store, 'meeting' | 'notes' | 'segment
       return 'failed'
     }
   })
-  ipcMain.handle('share:save', async (_e, id: unknown, side: unknown): Promise<'saved' | 'cancelled' | 'failed'> => {
+  ipcMain.handle('share:save', async (_e, id: unknown, side: unknown, format: unknown = 'md'): Promise<'saved' | 'cancelled' | 'failed'> => {
     const m = typeof id === 'string' ? d.store.meeting(id) : undefined
-    if (!m) return 'failed'
+    if (!m || (format !== 'md' && format !== 'docx' && format !== 'txt' && format !== 'srt')) return 'failed'
     // tests name the file themselves; people get the Mac's save panel
     let path: string | undefined = isFake() ? process.env.YOGURT_EXPORT_PATH : undefined
     if (!path) {
-      const opts = { title: t('Export Markdown'), defaultPath: join(app.getPath('documents'), fileNameFor(m.title, m.startedAt)), filters: [{ name: 'Markdown', extensions: ['md'] }] }
+      const title = { md: t('Export Markdown'), docx: t('Save Word document…'), txt: t('Save plain text…'), srt: t('Save subtitles…') }[format]
+      const name = { md: 'Markdown', docx: 'Word', txt: 'Text', srt: 'SubRip' }[format]
+      const filename = fileNameFor(m.title, m.startedAt).slice(0, -2) + format
+      const opts = { title, defaultPath: join(app.getPath('documents'), filename), filters: [{ name, extensions: [format] }] }
       const win = d.window()
       const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
       if (r.canceled || !r.filePath) return 'cancelled'
@@ -62,8 +66,9 @@ export function hookShare(d: { store: Pick<Store, 'meeting' | 'notes' | 'segment
     try {
       // Stage on the destination's filesystem: a failed write must not truncate an earlier export.
       staging = await mkdtemp(join(dirname(path), '.yogurt-export-'))
-      const file = join(staging, 'notes.md')
-      await writeFile(file, toMarkdownFile(m, notesOf(d.store, m.id, side).md, d.store.segments(m.id), d.includeRecordingCredit()), 'utf8')
+      const file = join(staging, 'notes.' + format)
+      const bytes = await exportMeeting(format, m, notesOf(d.store, m.id, side).md, d.store.segments(m.id), d.includeRecordingCredit())
+      await writeFile(file, bytes)
       await rename(file, path)
       return 'saved'
     } catch (err) {

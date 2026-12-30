@@ -1196,8 +1196,8 @@ it.each([true, false])('focuses the first available Share action when a summary 
   const render = renderer(() => ShareMenu({ id: 'note', shown: 'mine', status: 'idle', hasEnhanced, beforeUse: async () => true }))
   find(render(), 'share-button').props.onClick({ detail: 0 })
   const menu = find(render(), 'share-menu')
-  const items = menu.props.children.filter((item: ReactElement<any>) => item.props.role === 'menuitem')
-  expect(items.map((item: ReactElement<any>) => item.props['data-testid'])).toEqual(['share-copy-summary', 'share-copy-notes', 'share-copy-transcript', 'share-export'])
+  const items = menu.props.children.flat().filter((item: ReactElement<any>) => item.props.role === 'menuitem')
+  expect(items.map((item: ReactElement<any>) => item.props['data-testid'])).toEqual(['share-copy-summary', 'share-copy-notes', 'share-copy-transcript', 'share-export', 'share-export-docx', 'share-export-txt', 'share-export-srt'])
   const focused = vi.fn()
   for (const item of items) item.props.ref({ disabled: item.props.disabled, focus: () => focused(item.props['data-testid']) })
   const cleanup = vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.includes('keyboard'))![0]()
@@ -1205,7 +1205,7 @@ it.each([true, false])('focuses the first available Share action when a summary 
   if (typeof cleanup === 'function') cleanup()
 })
 
-it('retains an export error and reopens the file save action on retry', async () => {
+it.each(['md', 'docx', 'txt', 'srt'])('retains the %s export format when retrying a failed save', async format => {
   vi.useFakeTimers()
   const toast = watchRetryToast()
   const { ShareMenu } = await import('../src/renderer/src/components/ShareMenu')
@@ -1213,13 +1213,13 @@ it('retains an export error and reopens the file save action on retry', async ()
   vi.stubGlobal('window', { yogurt: { share: { save } } })
   const render = renderer(() => ShareMenu({ id: 'note', shown: 'mine', status: 'idle', hasEnhanced: false, beforeUse: async () => true }))
   find(render(), 'share-button').props.onClick({ detail: 0 })
-  find(render(), 'share-export').props.onClick()
+  find(render(), format === 'md' ? 'share-export' : 'share-export-' + format).props.onClick()
   await vi.advanceTimersByTimeAsync(2100)
   expect(() => find(render(), 'share-export-retry')).toThrow('Missing')
   const notice = toast.mock.lastCall?.[0]
   expect(notice).toMatchObject({ title: "Couldn't save the file", timeout: 0, actionProps: { children: 'Try again' } })
   await (notice!.actionProps!.onClick as Function)()
-  expect(save.mock.calls).toEqual([['note', 'mine'], ['note', 'mine']])
+  expect(save.mock.calls).toEqual([['note', 'mine', format], ['note', 'mine', format]])
 })
 
 

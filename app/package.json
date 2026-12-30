@@ -1,6 +1,6 @@
 {
   "name": "@yogurt/app",
-  "version": "0.4.0-beta.14",
+  "version": "0.4.0-beta.15",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",
@@ -16,6 +16,7 @@
     "@ennuicastr/webrtcaec3.js": "0.3.0",
     "bonjour-service": "1.4.4",
     "chrono-node": "2.10.3",
+    "docx": "9.22.0",
     "electron-updater": "6.8.10",
     "ical.js": "2.2.1",
     "libsodium-wrappers-sumo": "0.8.4",

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { t } from '../../../shared/i18n'
+import { MAX_EXPECTED_SPEAKERS, validSpeakerCount } from '../../../shared/transcriptEdits'
 import type { ScreenAudio, ScreenSource, ScreenSourceKind } from '../../../shared/screenRecording'
 import { Modal } from './Modal'
 import { Monitor } from './Icons'
@@ -84,6 +85,8 @@ export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClos
   const [sources, setSources] = useState<ScreenSource[]>()
   const [selected, setSelected] = useState('')
   const [mode, setMode] = useState<ScreenAudio['mode']>('all')
+  const [count, setCount] = useState('')
+  const expectedSpeakerCount = count.trim() ? Number(count) : null
   const [microphone, setMicrophone] = useState<boolean>()
   const windows = window.yogurt.platform === 'win32'
   const canIsolate = kind === 'window' && !!sources?.some(source => source.appAudio)
@@ -117,7 +120,7 @@ export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClos
     let id: string | null = null
     const api = window.yogurt.screenRecording
     try {
-      if (microphone === undefined || !await api.select(selected, { mode, microphone })) throw new Error('Capture source changed')
+      if (microphone === undefined || !await api.select(selected, { mode, microphone, expectedSpeakerCount: mode === 'off' && !microphone ? null : expectedSpeakerCount })) throw new Error('Capture source changed')
       stream = await navigator.mediaDevices.getDisplayMedia({ audio: false,
         video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 24 } } })
       id = await api.begin(folderId)
@@ -146,15 +149,22 @@ export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClos
           <span title={source.name}>{source.name}</span>
         </button>)}
       </div> : <p className="settings-description" role="status">{sources ? t('No recording sources found.') : t('Loading…')}</p>}
-      {windows && <label>{t('Sound source')}
-        <select className="settings-select" disabled={busy} value={mode} onChange={e => setMode(e.target.value as ScreenAudio['mode'])}>
-          <option value="all">{t('All system audio')}</option>
-          {canIsolate && <option value="app">{t('Selected app only')}</option>}
-          <option value="off">{t('No system audio')}</option>
-        </select>
-      </label>}
-      <label><input type="checkbox" checked={microphone ?? false} disabled={busy || microphone === undefined}
-        onChange={e => setMicrophone(e.target.checked)} /> {t('Record microphone')}</label>
+      <div className="screen-audio-options">
+        {windows && <label>{t('Sound source')}
+          <select className="settings-select" disabled={busy} value={mode} onChange={e => setMode(e.target.value as ScreenAudio['mode'])}>
+            <option value="all">{t('All system audio')}</option>
+            {canIsolate && <option value="app">{t('Selected app only')}</option>}
+            <option value="off">{t('No system audio')}</option>
+          </select>
+        </label>}
+        <label className="screen-mic-option"><input type="checkbox" checked={microphone ?? false} disabled={busy || microphone === undefined}
+          onChange={e => setMicrophone(e.target.checked)} /> {t('Record microphone')}</label>
+        {(mode !== 'off' || microphone) && <label>{t('Expected speakers')}
+          <input type="number" min={1} max={MAX_EXPECTED_SPEAKERS} step={1} className="settings-name-field" disabled={busy}
+            title={t('Count everyone speaking, including you. Used on the next supported file transcription. A silent microphone does not count.')}
+            placeholder={t('Auto')} value={count} onChange={e => setCount(e.target.value)} />
+        </label>}
+      </div>
       {mode === 'app' && <p className="settings-description">{t('Includes child processes and may include other tabs. Check the audio level after starting.')}</p>}
       {kind === 'window' && mode === 'all' && <p className="settings-description">{t('Other apps and notifications may also be recorded.')}</p>}
       {mode === 'off' && microphone === false && <p className="settings-description">{t('Video only. No audio will be transcribed.')}</p>}
@@ -169,7 +179,7 @@ export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClos
     </div>
     <div className="modal-actions">
       <button type="button" className="ghost-btn" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
-      <button type="button" className="workspace-button primary" disabled={busy || !selected || microphone === undefined || (mode === 'app' && !canIsolate)} onClick={() => void start()}>{t('Record')}</button>
+      <button type="button" className="workspace-button primary" disabled={busy || !selected || ((mode !== 'off' || microphone) && !validSpeakerCount(expectedSpeakerCount)) || microphone === undefined || (mode === 'app' && !canIsolate)} onClick={() => void start()}>{t('Record')}</button>
     </div>
   </Modal>
 }

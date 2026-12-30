@@ -12,12 +12,12 @@ const words=(...values:number[])=>{const b=Buffer.alloc(values.length*4);values.
 const box=(type:string,...body:Uint8Array[])=>{const bytes=Buffer.concat(body);return Buffer.concat([words(bytes.length+8),Buffer.from(type),bytes])}
 const full=(...body:Uint8Array[])=>Buffer.concat([words(0),...body])
 const desc=(tag:number,data:Uint8Array)=>Buffer.concat([Buffer.from([tag,data.length]),data])
-function aacFile(handler='soun') {
+function aacFile(handler='soun',extra=Buffer.alloc(0)) {
  const ftyp=box('ftyp',Buffer.from('M4A '),words(0),Buffer.from('isom')),mdat=box('mdat',Buffer.from([1,2,3,4,5,6,7]))
  const config=desc(3,Buffer.concat([Buffer.from([0,1,0]),desc(4,Buffer.concat([Buffer.alloc(13),desc(5,Buffer.from([0x12,0x10]))]))]))
  const entry=Buffer.alloc(28);entry.writeUInt16BE(2,16);entry.writeUInt16BE(16,18);entry.writeUInt32BE(44100*65536,24)
  const stbl=box('stbl',box('stsd',full(words(1),box('mp4a',entry,box('esds',full(config))))),box('stsz',full(words(0,2,3,4))),box('stco',full(words(1,ftyp.length+8))),box('stsc',full(words(1,1,2,1))),box('stts',full(words(1,2,1024))))
- return Buffer.concat([ftyp,mdat,box('moov',box('mvhd',full(words(0,0,1000,47))),box('trak',box('mdia',box('mdhd',full(words(0,0,44100,2048))),box('hdlr',full(words(0),Buffer.from(handler),Buffer.alloc(12))),box('minf',stbl))))])
+ return Buffer.concat([ftyp,mdat,box('moov',box('mvhd',full(words(0,0,1000,47))),extra,box('trak',box('mdia',box('mdhd',full(words(0,0,44100,2048))),box('hdlr',full(words(0),Buffer.from(handler),Buffer.alloc(12))),box('minf',stbl))))])
 }
 it('reads AAC config, chunk offsets, individual sample sizes and timestamps from M4A',async()=>{
  const audio=await m4a(reader(aacFile()));expect(audio.config).toMatchObject({codec:'mp4a.40.2',sampleRate:44100,numberOfChannels:2})
@@ -26,7 +26,17 @@ it('reads AAC config, chunk offsets, individual sample sizes and timestamps from
  expect(packets.map(p=>Array.from(p.data))).toEqual([[1,2,3],[4,5,6,7]])
  expect(packets.map(p=>p.timestamp)).toEqual([0,23220]);expect(packets.at(-1)?.fraction).toBe(1)
 })
-it('rejects video containers, fragmented files, and malformed M4A tables',async()=>{
+it('imports just one AAC track from an MP4 with video, refusing ambiguous audio', async () => {
+ const track=(kind:string)=>box('trak',box('mdia',box('hdlr',full(words(0),Buffer.from(kind),Buffer.alloc(12)))))
+ const mp4=aacFile('soun',track('vide'))
+ mp4.write('isom',8)
+ const audio=await m4a(reader(mp4))
+ const packets=[];for await(const p of audio.packets)packets.push(p)
+ expect(packets.map(p=>Array.from(p.data))).toEqual([[1,2,3],[4,5,6,7]])
+ expect(packets.map(p=>p.timestamp)).toEqual([0,23220])
+ await expect(m4a(reader(aacFile('soun',track('soun'))))).rejects.toThrow()
+})
+it('rejects video-only containers, fragmented files, and malformed M4A tables',async()=>{
  await expect(m4a(reader(aacFile('vide')))).rejects.toThrow()
  await expect(m4a(reader(Buffer.concat([aacFile(),box('moof')])))).rejects.toThrow()
  const corrupt=aacFile();const at=corrupt.indexOf('stsz')+12;corrupt.writeUInt32BE(0xffffffff,at)

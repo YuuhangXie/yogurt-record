@@ -40,25 +40,25 @@ export function ShareMenu({ id, shown, status, hasEnhanced, beforeUse }: { id: s
       r === 'failed' ? 'error' : r === 'nothing' ? 'notice' : 'copied')
   }, [id, shown, status, hasEnhanced, beforeUse, say])
   const exporting = useRef(false)
-  const save = async (retry = false) => {
+  const save = async (format: import('../../../shared/types').ExportFormat = 'md', retry = false) => {
     if (exporting.current) return
     const toastId = 'share-export-error-' + id
     toasts.close(toastId)
-    const failed = (message: string) => retryToast(toastId, message, 'share-export-retry', () => save(true), 'share-export-error')
+    const failed = (message: string) => retryToast(toastId, message, 'share-export-retry', () => save(format, true), 'share-export-error')
     setSaid(undefined)
-    if (writing) { say(t('Still generating your summary')); return }
+    if (writing && format !== 'srt') { say(t('Still generating your summary')); return }
     exporting.current = true
     try {
       if (!await beforeUse() || (retry && !await flushOpenNotes())) { failed(t("Couldn't save your latest changes. Try again before exporting.")); return }
-      if (retry && side === 'enhanced') {
+      if (format !== 'srt' && retry && side === 'enhanced') {
         const current = await window.yogurt.notes.get(id)
         if (shareTarget(side, current.status, current.enhanced != null).writing) {
           failed(t('Still generating your summary'))
           return
         }
       }
-      const r = await window.yogurt.share.save(id, side)
-      if (r === 'saved') say(fellBack ? t('Saved your notes') : t('Saved'), 'saved')
+      const r = await window.yogurt.share.save(id, side, format)
+      if (r === 'saved') say(fellBack && format !== 'srt' ? t('Saved your notes') : t('Saved'), 'saved')
       else if (r === 'failed') failed(t("Couldn't save the file"))
     } catch { failed(t("Couldn't save the file")) }
     finally { exporting.current = false }
@@ -129,6 +129,13 @@ export function ShareMenu({ id, shown, status, hasEnhanced, beforeUse }: { id: s
           <button ref={(el) => { items.current[3] = el }} role="menuitem" data-testid="share-export" onClick={() => run(() => void save())} className={row}>
             <FileDown size={15} aria-hidden="true" className="text-muted" />{t('Save Markdown…')}
           </button>
+          {([['docx', t('Save Word document…')], ['txt', t('Save plain text…')], ['srt', t('Save subtitles…')]] as const)
+            .map(([format, title], index) => (
+              <button key={format} ref={el => { items.current[4 + index] = el }} role="menuitem" data-testid={'share-export-' + format}
+                className={row} onClick={() => run(() => void save(format))}>
+                <FileDown size={15} aria-hidden="true" className="text-muted" />{title}
+              </button>
+            ))}
         </div>
       )}
     </div>

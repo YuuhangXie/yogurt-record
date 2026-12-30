@@ -228,7 +228,48 @@ async function denied() {
   check(res.frames.filter((f) => f.t === 'pcm' && f.track === 'them').length >= 15, "the computer's sound records without the mic")
 }
 
-if (mode === 'tone') tone(extra)
+// An app's hidden top-level HWND and its audio belong to the same process.
+// Record two different windows while the first one plays continuously.
+async function selectedWindow() {
+  const wav = join(tmp('selected-tone'), 'tone.wav')
+  tone(wav, 60)
+  const windows = []
+  async function launch(playing) {
+    const script = [
+      'Add-Type -AssemblyName System.Windows.Forms',
+      '$form = New-Object Windows.Forms.Form',
+      '[Console]::WriteLine($form.Handle.ToInt64())',
+      '[Console]::Out.Flush()',
+      playing ? `(New-Object Media.SoundPlayer '${wav.replaceAll("'", "''")}').PlaySync()` : 'Start-Sleep 60',
+      '$form.Dispose()',
+    ].join('; ')
+    const child = spawn('powershell', ['-NoProfile', '-STA', '-Command', script], { stdio: ['ignore', 'pipe', 'inherit'] })
+    windows.push(child)
+    const handle = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('No test window')), 15000)
+      child.stdout.once('data', data => { clearTimeout(timer); resolve(data.toString().trim()) })
+      child.once('exit', () => { clearTimeout(timer); reject(new Error('Test window closed')) })
+    })
+    if (!/^\d+$/.test(handle) || Number(run(['window-pid', handle]).stdout) !== child.pid) throw new Error('Window owner mismatch')
+    return handle + ':' + child.pid
+  }
+  try {
+    const quiet = await launch(false), audible = await launch(true)
+    const hear = async target => {
+      const res = await record(tmp('app-audio'), 3500, [], ['--system-audio', target, '--mic-muted'])
+      protocolChecks(res.frames, 'selected app')
+      check(res.code === 0 && !res.frames.some(f => f.code === 'app-audio-unavailable'), 'selected app capture opens')
+      check(!res.frames.some(f => f.t === 'pcm' && f.track === 'me'), 'mic stays off')
+      return res.frames.filter(f => f.t === 'pcm' && f.track === 'them' && f.rms > 0.02).length
+    }
+    check(await hear(audible) > 5, 'the selected window supplies audio')
+    check(await hear(quiet) === 0, 'the other app is excluded')
+    check(await hear(audible) > 5, 'the original window was still playing')
+  } finally { for (const child of windows) child.kill() }
+}
+
+if (mode === 'selected') await selectedWindow()
+else if (mode === 'tone') tone(extra)
 else if (mode === 'denied') await denied()
 else if (mode === 'basic') await basic()
 else if (mode === 'live') await live(false)
