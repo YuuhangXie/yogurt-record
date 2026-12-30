@@ -23,6 +23,10 @@ const WENT = /\bhow\s+(?:did|do|does)\b.*\b(?:go|went)\b|\bhow\s+(?:was|were)\b|
 
 export function questionKind(question: string, f: Filters): Kind {
   const dated = f.from !== undefined
+  const tasks = /待[办辦]|行动项|行動項|后续任务|後續任務|决策|決策|决定事项|決定事項/u
+  const recap = /总结|總結|汇总|彙總|回顾|回顧|会议纪要|會議紀要|概览|概覽|主要[讲講][了的]/u
+  if (tasks.test(question) && (dated || /所有|全部|各场|各場|我(?:们|們)?的/u.test(question))) return 'across'
+  if (recap.test(question)) return dated || /所有|各场|各場|全部|最近几|最近幾/u.test(question) ? 'across' : 'overview'
   if (MINE.test(question) || DECIDED.test(question)) return 'across'
   if (GATHER.test(question) && (ALL.test(question) || dated)) return 'across'
   if ((RECAP.test(question) || WENT.test(question) || ABOUT.test(question)) && (dated || /\bmeetings\b/i.test(question))) return 'across'

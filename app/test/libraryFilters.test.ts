@@ -89,3 +89,28 @@ describe('the kind of question', () => {
     expect(k('how did my meetings go this week?')).toBe('across')
   })
 })
+
+describe('Chinese meeting questions', () => {
+  const ask = (q: string) => parseFilters(q, { now, names: ['张三', '张三丰', '李敏', '王'] })
+  it('uses known speakers without whitespace and prefers the longest full name', () => {
+    expect(ask('上周张三提到的错误码是什么？')).toEqual({
+      from: day(2026, 9, 26), to: day(2026, 10, 2), people: ['张三'], rest: '张三提到的错误码是什么？',
+    })
+    expect(ask('李敏和张三丰说的 API 有什么区别？').people).toEqual(['李敏', '张三丰'])
+    expect(ask('王者荣耀').people).toEqual([])
+    expect(ask('上周期限是多少？').from).toBeUndefined()
+  })
+  it('understands weekdays, month boundaries, relative days and real calendar dates', () => {
+    expect(ask('上週五的讨论')).toMatchObject({ from: day(2026, 9, 30), to: day(2026, 9, 31) })
+    expect(ask('昨天的演示')).toMatchObject({ from: day(2026, 10, 3), to: day(2026, 10, 4) })
+    expect(ask('上个月的待办')).toMatchObject({ from: day(2026, 9, 1), to: day(2026, 10, 1) })
+    expect(ask('最近7天的会议')).toMatchObject({ from: day(2026, 9, 29), to: day(2026, 10, 5) })
+    expect(ask('2025年12月31日').from).toBe(day(2025, 11, 31))
+    expect(ask('2月30号').from).toBeUndefined()
+  })
+  it('distinguishes a precise question from collecting actions across meetings', () => {
+    for (const [q, wanted] of [['上周有哪些待办？', 'across'], ['总结这场会', 'overview'], ['张三说接口返回什么错误码？', 'find']]) {
+      expect(questionKind(q, ask(q))).toBe(wanted)
+    }
+  })
+})

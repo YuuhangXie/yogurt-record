@@ -52,7 +52,7 @@ export async function m4a(reader: AudioReader): Promise<EncodedAudio & { endSeco
     at+=size
   }
   const b=moov??fail('format'), root=boxes(b)[0], tracks=boxes(b,root.data,root.end).filter(x=>x.type==='trak')
-  const audio=tracks.filter(track=>{const mdia=child(b,track,'mdia'), handler=child(b,mdia,'hdlr'), kind=text(b,handler.data+8,4);if(kind==='vide')fail('format');return kind==='soun'})
+  const audio=tracks.filter(track=>{const mdia=child(b,track,'mdia'), handler=child(b,mdia,'hdlr'), kind=text(b,handler.data+8,4);return kind==='soun'})
   if(audio.length!==1)fail('format')
   const track=audio[0],mdia=child(b,track,'mdia'),mdhd=child(b,mdia,'mdhd'),stbl=child(b,child(b,mdia,'minf'),'stbl')
   const timescale=u32(b,mdhd.data+(b[mdhd.data]===1?20:12))

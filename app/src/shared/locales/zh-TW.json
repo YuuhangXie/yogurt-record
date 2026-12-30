@@ -1,4 +1,9 @@
 {
+  "Audio and MP4 video": "音訊及 MP4 影片",
+  "Only the AAC audio track will be imported. Video stays in the original file.": "僅匯入一條 AAC 音軌，影片畫面保留在原檔案中。",
+  "Save Word document…": "匯出 Word 文件…",
+  "Save plain text…": "匯出純文字…",
+  "Save subtitles…": "匯出 SRT 字幕…",
   "Open now and transcribe when ready": "先進入應用程式，模型就緒後再轉寫",
   "Preparing local transcription": "正在準備本機轉寫",
   "Local speech model unavailable. Recording is still available.": "本機轉寫模型未就緒，仍可錄製。",

@@ -1,6 +1,6 @@
 /**
  * Dates and people read out of a question in plain code, no model: they narrow which meetings are searched before
- * anything else. English words only for now; a question in another language is searched whole.
+ * anything else. Recognized English and Chinese time ranges use the local calendar.
  * from/to: a range of meeting start times (local days, weeks starting on Monday). people: full names it mentions.
  * rest: the question without its date words, for the word search.
  */
@@ -22,6 +22,30 @@ const monthOf = (w: string) => { const i = MONTHS.indexOf(w); return i >= 0 ? i 
 
 type Rule = { re: RegExp; range: (m: RegExpMatchArray, now: number) => [number, number] | undefined }
 const RULES: Rule[] = [
+  { re: /(?:最近|过去|過去|近)\s*(\d{1,3})\s*天/u, range: (m, now) =>
+    Number(m[1]) ? [addDays(now, 1 - Number(m[1])), addDays(now, 1)] : undefined },
+  { re: /今天|今日|昨天|昨日|前天|今早|今晚/u, range: (m, now) => {
+    const day = addDays(now, m[0].startsWith('昨') ? -1 : m[0] === '前天' ? -2 : 0)
+    return [day, addDays(day, 1)]
+  } },
+  { re: /(上上|上|本|这|這)(?:个|個)?(?:周|週|星期)([一二三四五六日天])?(?!期)/u, range: (m, now) => {
+    const start = addDays(monday(now), m[1] === '上上' ? -14 : m[1] === '上' ? -7 : 0)
+    if (!m[2]) return [start, addDays(start, 7)]
+    const day = addDays(start, Math.min(6, '一二三四五六日天'.indexOf(m[2])))
+    return [day, addDays(day, 1)]
+  } },
+  { re: /(上|本|这|這)(?:个|個)?月/u, range: (m, now) => {
+    const d = new Date(now), y = d.getFullYear(), mo = d.getMonth() - Number(m[1] === '上')
+    return [monthStart(y, mo), monthStart(y, mo + 1)]
+  } },
+  { re: /(?<!\d)(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号號]/u, range: (m, now) => {
+    const month = Number(m[2]) - 1, date = Number(m[3])
+    const current = new Date(now)
+    const year = m[1] ? Number(m[1]) : current.getFullYear() - Number(new Date(current.getFullYear(), month, date).getTime() > now)
+    const d = new Date(year, month, date)
+    if (d.getMonth() !== month || d.getDate() !== date) return undefined
+    return [d.getTime(), addDays(d.getTime(), 1)]
+  } },
   { re: /\b(?:in |over |during )?the (?:past|last) (\d{1,3}) days\b/i, range: (m, now) => [now - Number(m[1]) * DAY, now] },
   { re: /\btoday\b|\bthis (?:morning|afternoon|evening)\b/i, range: (_m, now) => [midnight(now), addDays(now, 1)] },
   { re: /\byesterday\b/i, range: (_m, now) => [addDays(now, -1), midnight(now)] },
@@ -70,7 +94,19 @@ export function parseFilters(question: string, o: { now: number; names: string[]
   rest = rest.replace(/\s+([?.!,])/g, '$1').replace(/\s+/g, ' ').trim()
 
   const people: string[] = []
-  for (const name of [...new Set(o.names.map((n) => n.trim()).filter(Boolean))]) {
+  const names = [...new Set(o.names.map((n) => n.trim()).filter(Boolean))]
+  // Chinese names commonly run directly into the next verb. Match only known
+  // names, taking the longest at each position, without expanding single surnames.
+  const occupied = new Set<number>()
+  for (const name of names.filter(n => /^\p{Script=Han}{2,8}$/u.test(n)).sort((a, b) => b.length - a.length)) {
+    for (let pos = question.indexOf(name); pos >= 0; pos = question.indexOf(name, pos + 1)) {
+      if (occupied.has(pos) || occupied.has(pos + name.length - 1)) continue
+      if (!people.includes(name)) people.push(name)
+      for (let i = pos; i < pos + name.length; i++) occupied.add(i)
+    }
+  }
+  for (const name of names) {
+    if (/^\p{Script=Han}+$/u.test(name)) continue
     const first = name.split(/\s+/)[0]
     const whole = new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, 'iu')
     // a two-letter first name (Bo, Al) or an everyday word (Will) only with its capital

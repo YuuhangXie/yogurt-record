@@ -68,7 +68,7 @@ test('the menu copies the notes as text and HTML, the transcript, and Mac shortc
     await trigger.locator('svg').click()
     const menu = page.getByRole('menu', { name: 'Share', exact: true })
     await expect(menu.getByRole('separator')).toHaveCount(1)
-    await expect(menu.getByRole('menuitem')).toHaveText(['Copy summary', 'Copy my notes', 'Copy transcript', 'Save Markdown…'])
+    await expect(menu.getByRole('menuitem')).toHaveText(['Copy summary', 'Copy my notes', 'Copy transcript', 'Save Markdown…', 'Save Word document…', 'Save plain text…', 'Save subtitles…'])
     await page.getByTestId('share-copy-summary').click()
     await expect(page.getByTestId('share-said')).toHaveText('Copied')
     await expect(page.getByTestId('share-button')).toHaveAttribute('data-state', 'copied')
@@ -293,5 +293,17 @@ for (const theme of ['light', 'dark'] as const) test(`a failed export can be ret
     await expect.poll(() => toast.boundingBox()).toEqual(normal)
     await retry.click()
     await expect(page.getByTestId('share-said')).toHaveText('Saved')
+  } finally { await app.close() }
+})
+
+test('exports a Word document through the meeting menu', { tag: '@windows' }, async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'yogurt-export-word-')), '会议 纪要.docx')
+  const { app, page } = await launch({ YOGURT_EXPORT_PATH: file })
+  try {
+    await finished(app, page)
+    await page.getByTestId('share-button').click()
+    await page.getByTestId('share-export-docx').click()
+    await expect(page.getByTestId('share-said')).toHaveText('Saved')
+    expect(readFileSync(file).subarray(0, 4).toString('hex')).toBe('504b0304')
   } finally { await app.close() }
 })

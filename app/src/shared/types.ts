@@ -182,8 +182,8 @@ export type YogurtApi = {
     appLink(x: number, y: number): Promise<boolean>
     /** puts the notes or the transcript on the clipboard as text and HTML; nothing: there was nothing to copy */
     copy(meetingId: string, what: 'notes' | 'transcript', side: 'mine' | 'enhanced'): Promise<'copied' | 'nothing' | 'failed'>
-    /** asks where to save a Markdown file, then writes it */
-    save(meetingId: string, side: 'mine' | 'enhanced'): Promise<'saved' | 'cancelled' | 'failed'>
+    /** Save to the file chosen in the system dialog. */
+    save(meetingId: string, side: 'mine' | 'enhanced', format?: ExportFormat): Promise<'saved' | 'cancelled' | 'failed'>
   }
   /** every meeting in one file and back (Settings): import adds the ones that are not here, never changes one that is */
   /** AI apps on this Mac reading meetings through MCP (Settings) */
@@ -573,3 +573,5 @@ export type UpdateStatus = {
   next?: string
   dismissed?: boolean
 }
+
+export type ExportFormat = 'md' | 'docx' | 'txt' | 'srt'
