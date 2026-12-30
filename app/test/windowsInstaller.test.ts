@@ -27,9 +27,14 @@ describe('Windows installer', () => {
   it('the models page has its own heading, not the install folder page\'s', () => {
     const create = nsh.match(/Function modelsPageCreate([\s\S]*?)FunctionEnd/)?.[1] ?? ''
     expect(create).toMatch(/GetDlgItem \$\d \$HWNDPARENT 1037[\s\S]*WM_SETTEXT[\s\S]*YRModelsTitle/)
-    for (const language of [1033, 2052, 1028]) {
-      for (const field of ['Title', 'Subtitle', 'Body', 'Browse', 'Folder', 'Error']) expect(nsh).toContain(`LangString YRModels${field} ${language} "`)
+    expect(create).toContain('${If} $LANGUAGE == 2052')
+    expect(create).toContain('${ElseIf} $LANGUAGE == 1028')
+    expect(create).toContain('${Else}')
+    for (const field of ['Title', 'Subtitle', 'Body', 'Browse', 'Folder', 'Error']) {
+      expect(nsh).toContain('Var YRModels' + field)
+      expect(create.split('StrCpy $YRModels' + field + ' "')).toHaveLength(4)
     }
+    expect(nsh).not.toContain('LangString YRModels')
     expect(create).toMatch(/GetDlgItem \$\d \$HWNDPARENT 1038[\s\S]*WM_SETTEXT/)
   })
 })
