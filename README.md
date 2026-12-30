@@ -216,7 +216,7 @@ When uploading a recording, you can enter the expected speaker count. Open **Spe
 
 <br>
 
-> Local transcription uses Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) for the languages it covers and Whisper for the rest. On supported Macs, Apple SpeechAnalyzer can supply live words. Local speaker grouping uses Nemotron 3 Diarization (NVIDIA, OpenMDW 1.1) on Apple Silicon macOS and Windows x64. Other builds use the optional TitaNet Large (NVIDIA, CC BY 4.0) speaker model. Local summaries and answers use a Gemma 4, gpt-oss or Qwen3 model chosen for your hardware and run through llama.cpp.
+> Local transcription uses Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) for the languages it covers and Whisper for the rest. On supported Macs, Apple SpeechAnalyzer can supply live words. Local speaker grouping uses Nemotron 3 Diarization (NVIDIA, OpenMDW 1.1) on Apple silicon Macs, Windows x64 and Linux x86_64. These installers include the Nemotron helper. Yogurt Record downloads the model separately when speaker grouping is enabled. Builds without the Nemotron helper use the optional TitaNet Large (NVIDIA, CC BY 4.0) speaker model. Local summaries and answers use a Gemma 4, gpt-oss or Qwen3 model chosen for your hardware and run through llama.cpp.
 
 </details>
 
