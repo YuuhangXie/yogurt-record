@@ -122,7 +122,6 @@ import { helperDecode, wavDecode } from './asr/backfill'
 import { cancelUpdateRestart, finishQuit, hookUpdates, updateBuild, updatesOn } from './updates'
 import { installerAsset } from './updateReleases'
 import { loadSparkleUpdater } from './sparkleUpdater'
-import { projectUpdateMirror } from '../shared/project'
 import { copyFile, mkdir, rename } from 'node:fs/promises'
 import type { NoteSaveResult, StartResult } from '../shared/types'
 import { localSecrets } from './localSecrets'
@@ -1665,7 +1664,6 @@ app.whenReady().then(() => {
     feed: !!asset || feed, preview: build.disabled })
   hookUpdates({ file: join(userDataDir(), 'settings.json'), available: updatesAvailable, asset, native: feed,
     macUpdater: updatesAvailable && process.platform === 'darwin' && asset ? loadSparkleUpdater(process.resourcesPath) : undefined,
-    defaultMirror: asset || (isFake() && process.env.YOGURT_FAKE_UPDATE) ? projectUpdateMirror : undefined,
     recording: () => !!activeMeeting(), quiet: () => !!quietStart?.quiet(),
     // fake mode: a test pretends a version downloaded
     fake: isFake() && process.env.YOGURT_FAKE_UPDATE ? { version: process.env.YOGURT_FAKE_UPDATE, restarted: () => { updateRestarts++ } } : undefined })

@@ -52,7 +52,7 @@ Installers land in `app/dist/`. The local Mac preview uses an ad-hoc signature. 
 
 - **CI** runs type checking, unit tests and desktop smoke tests on pull requests and changes to `main`. Select **Run all macOS desktop specs** on a manual run for the full suite.
 - **Preview builds** builds Apple Silicon macOS and Windows x64 installers on demand in GitHub Actions. Download the installers under **Artifacts** after the smoke checks pass.
-- **Release** verifies that an annotated release tag matches `app/package.json` and points to a commit on `main`. A feature preview tag such as `v0.4.0-beta.1` publishes a GitHub prerelease with both installers and checksums after the package checks pass. A stable tag builds signed packages and stages a release draft with checksums.
+- **Release** verifies that an annotated release tag matches `app/package.json` and points to a commit on `main`. A feature preview tag such as `v0.4.0-beta.1` publishes a GitHub prerelease with both installers and checksums after the package checks pass. A stable tag builds signed Windows packages and stages a draft with checksums. To also publish a signed, notarized Mac build on stable tags, set the repository variable `YOGURT_INCLUDE_MAC_STABLE=true` after configuring Apple credentials. Beta tags still build both platforms. Downloads use GitHub by default.
 
 For each feature release, merge a version bump and run `sh app/scripts/release.sh X.Y.Z-beta.N` from an up-to-date `main`. For a stable release, use `sh app/scripts/release.sh X.Y.Z`, then review and publish the draft. If a package check fails, fix the setup and rerun before publishing.
 

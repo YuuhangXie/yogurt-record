@@ -28,7 +28,7 @@ const englishFallback = new Set([
   "Tencent Meeting",
   "Beta includes new stable and beta releases.",
   "App update mirror",
-  "Yogurt uses the project mirror by default. Clear the address and save to use GitHub.",
+  "Updates use GitHub by default. Enter an HTTPS address to use a custom mirror.",
   "Model download source",
   "Automatic switches to HF-Mirror when Hugging Face is unavailable.",
   "Automatic",

@@ -25,13 +25,12 @@ Choose **Stable releases** or **Beta releases** under **Settings → Updates**. 
 
 Yogurt downloads and verifies updates inside the app. On macOS and Windows, choose **Restart to update** after the download finishes. If you installed macOS beta.10 or earlier, install beta.11 once from its disk image to enable Sparkle updates. Ad-hoc signed Mac builds may ask for recording permissions again after an update.
 
-Published macOS and Windows builds check the project's Tencent COS mirror in Hong Kong first and can fall back to GitHub. **Settings → Updates → App update mirror** accepts another HTTPS mirror. Clear the address and save to use GitHub directly.
+Published builds check GitHub Releases directly. In **Settings → Updates → App update mirror**, enter a compatible HTTPS mirror or leave it blank for GitHub.
 
 If Hugging Face is unreachable, model downloads automatically try [HF-Mirror](https://hf-mirror.com/) with the same model revision and SHA-256 check. **Settings → General → Model download source** can prefer the mirror or use Hugging Face only. An HTTPS `HF_ENDPOINT` can select another compatible model mirror.
 
 ### Hosting an update mirror
 
-The [mirror workflow](https://github.com/YuuhangXie/yogurt-record/actions/workflows/sync-update-mirror.yml) syncs published betas and stable releases. GitHub Actions uses a temporary Tencent Cloud role restricted to writing the release prefix. The workflow verifies the signed manifest and the update files before publishing the channel manifest. Run the workflow on `main` to retry a failed sync.
 
 An HTTPS mirror can serve release discovery and installer files independently of GitHub. Copy `Yogurt-mac-arm64.dmg`, `Yogurt-windows-x64.exe`, `Yogurt-mac-arm64.zip` and `sparkle.xml` into a folder named for the release tag, such as `v0.4.0-beta.11/`. Then publish the release's `update-manifest.json` unchanged at the root as `beta.json` for a beta or `stable.json` for a stable release. Update the root manifest after the versioned files are reachable, and set the mirror's base URL in **Settings → Updates → App update mirror**.
 
