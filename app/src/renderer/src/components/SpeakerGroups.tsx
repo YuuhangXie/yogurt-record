@@ -87,7 +87,7 @@ export function SpeakerGroups({ id, lines, expected, allowRegroup, listen, resol
           if (!line) return null
           return <div key={segment}>
             {time(line)}
-            <button type="button" className="ghost-btn regroup-line" disabled={saving} onClick={() => resolve(line)}>
+            <button type="button" className="ghost-btn regroup-line" disabled={saving} onClick={() => { setPreview(undefined); resolve(line) }}>
               <strong>{transcriptSpeaker(line)} · {t('Choose speaker')}</strong>{line.text}
             </button>
           </div>

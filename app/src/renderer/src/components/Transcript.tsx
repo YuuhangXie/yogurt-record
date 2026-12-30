@@ -444,6 +444,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   const Surface = inline ? 'section' : 'aside'
 
   const [groupsOpen, setGroupsOpen] = useState(false)
+  useEffect(() => { setGroupsOpen(false) }, [id])
   const groupSettings = (canEdit || (inline && recording)) && <Popover.Root key={id} open={groupsOpen} onOpenChange={open => {
     if (!open) player.current?.stopPreview()
     setGroupsOpen(open)
