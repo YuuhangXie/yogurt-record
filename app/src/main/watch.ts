@@ -1,7 +1,7 @@
 import type { Meeting } from './store'
-import { callAppName, callGone, decide, ended, windowGone, WINDOW_GONE_MS, type Prompt, type Signals } from './detect'
+import { roomNames, callAppName, callGone, decide, ended, windowGone, WINDOW_GONE_MS, type Prompt, type Signals } from './detect'
 import type { Reading } from './detectSignals'
-import { TENCENT_MEETING, TENCENT_ROOM_KEY } from './tencentMeeting'
+import { isOfficeCall, TENCENT_MEETING, TENCENT_ROOM_KEY } from './tencentMeeting'
 
 /** Everything the watcher needs from outside, so tests and fake mode can stand in */
 export type WatchDeps = {
@@ -153,6 +153,7 @@ export class Watcher {
     this.back.clear()
     this.idleMic = new Set(s.micApps.flatMap((m) => callAppName(m.bundleId, s.runningApps) ?? []))
     if (s.tencentRoom) this.idleMic.add(TENCENT_MEETING)
+    for (const app of roomNames(s)) this.idleMic.add(app)
     const call = decide(s, now, new Set())
     this.idleCall = call?.app ? { app: call.app, at: now } : null
     for (const a of this.idleMic) { const c = this.calls.get(a); if (c) c.last = now }
@@ -213,7 +214,7 @@ export class Watcher {
       }
       return
     }
-    const onMic = !!m.app && s.micApps.some((a) => { const n = callAppName(a.bundleId, s.runningApps); return n && n === m.app })
+    const onMic = !!m.app && (roomNames(s).includes(m.app) || s.micApps.some(a => callAppName(a.bundleId, s.runningApps) === m.app))
     if (onMic) r.seen = true
     // Without a bound call app there is no mic-loss evidence to ask about.
     const using = !m.app || onMic
@@ -234,7 +235,8 @@ export class Watcher {
     // gone mid-call, 12-03): that only asks. A call that ended goes quiet, and then the window ends it.
     const hungUp = byWindow && !(onMic && silentMs < WINDOW_GONE_MS)
     const byMic = !r.byHand && callGone({ app: m.app, seen: r.seen, micIdleMs: now - r.lastMic, silentMs, graceMs: this.d.graceMs })
-    if ((hungUp || byMic) && this.d.autoStop && this.d.autoStopOn?.()) {
+    // Collaboration apps hide their toolbar while sharing and can release a muted mic.
+    if (!isOfficeCall(m.app) && (hungUp || byMic) && this.d.autoStop && this.d.autoStopOn?.()) {
       console.info(`CALL gone meeting=${m.id} app=${m.app} idle_ms=${now - r.lastMic} silent_ms=${silentMs} via=${hungUp ? 'window' : 'mic'} window_ms=${goneMs} mic=${mic}`)
       r.stopped = true
       if (this.shown === 'stop') { this.shown = null; this.d.hide() }

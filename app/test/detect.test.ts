@@ -181,6 +181,25 @@ describe('all supported browsers need a call sign', () => {
 })
 
 describe('call apps on Windows and Linux', () => {
+  it('asks once for a muted room or corroborated office call and ignores ordinary voice messages', () => on('win32', () => {
+    const unrelated = ev({ url: 'https://meet.google.com/other' })
+    for (const [bundleId, name] of [['feishu.exe', 'Feishu'], ['lark.exe', 'Lark'], ['dingtalk.exe', 'DingTalk'], ['wxwork.exe', 'WeCom']]) {
+      const mic = { bundleId, name, title: '聊天' }
+      const muted = sig({ roomApps: [bundleId], events: [unrelated] })
+      expect(tabTitleApp(bundleId)).toBe(bundleId)
+      expect(decide(muted, NOW, none)).toMatchObject({ app: name, event: null })
+      expect(decide(sig({ micApps: [mic], events: [unrelated] }), NOW, none)).toBeNull()
+      const joined = { ...muted, micApps: [{ ...mic, title: '视频会议' }] }
+      expect(decide({ ...joined, roomApps: [] }, NOW, none)?.app).toBe(name)
+      expect(decide(joined, NOW, new Set(['app:' + bundleId]))).toBeNull()
+      expect(decide({ ...joined, recording: true }, NOW, none)).toBeNull()
+    }
+    expect(decide(sig({ roomApps: ['zoom.exe', 'not-feishu.exe'] }), NOW, none)).toBeNull()
+    const micApps = [{ bundleId: 'feishu.exe', name: 'Feishu' }]
+    const event = ev({ url: 'https://vc.feishu.cn/j/123' })
+    expect(decide(sig({ micApps, events: [event] }), NOW, none)?.event).toEqual(event)
+    expect(decide(sig({ micApps, events: [ev({ url: 'https://vc.feishu.cn.example.com/j/123' })] }), NOW, none)).toBeNull()
+  }))
   const on = (platform: string, fn: () => void) => { useCallApps(platform); try { fn() } finally { useCallApps('darwin') } }
   it('Windows names apps by their program: Zoom, the new and classic Teams, Webex, Slack, Discord, WhatsApp', () => on('win32', () => {
     for (const [id, name] of [['zoom.exe', 'Zoom'], ['ms-teams.exe', 'Teams'], ['teams.exe', 'Teams'], ['webex.exe', 'Webex'], ['ciscocollabhost.exe', 'Webex'], ['slack.exe', 'Slack'], ['discord.exe', 'Discord'], ['whatsapp.root.exe', 'WhatsApp']])

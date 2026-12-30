@@ -1,3 +1,5 @@
+import { regroup } from './regroup'
+import type { RegroupResult, GroupPreview } from '../../shared/transcriptEdits'
 import type { Store } from '../store'
 import type { Queue } from '../notes/queue'
 import { inRoom, micBlank } from '../../shared/micVoice'
@@ -150,7 +152,49 @@ export function hookVoices(p: {
     }
   }
 
+  let token = 0
+  let pending = false
+  let proposal: { id: string; snapshot: string; count: number | null; preview: GroupPreview } | undefined
+  const snapshotOf = (id: string) => JSON.stringify(p.store.segments(id).map(l => [l.id, l.track, l.startMs, l.endMs, l.speaker, l.text, l.hidden]))
   return {
+    async preview(id: string, count: number | null, fixed: Set<number>): Promise<RegroupResult> {
+      if (pending || runs.has(id)) return 'busy'
+      proposal = undefined
+      const embedding = p.fake ? '' : p.model()
+      if (p.off || !p.on() || embedding === undefined) return 'missing-model'
+      const { track, room, lines: all } = sideOf(id)
+      const lines = all.filter(l => !l.hidden)
+      const file = p.trackFile(id, track)
+      if ((!p.fake && !file) || !lines.length) return 'missing-audio'
+      const snapshot = snapshotOf(id)
+      const hasMic = !room && p.store.segments(id).some(l => !l.hidden && l.track === 'me' && l.text.trim())
+      const target = count === null ? null : Math.max(1, count - Number(hasMic))
+      const spans = lines.map(l => ({ startMs: l.startMs, endMs: l.endMs }))
+      let turns: Told['turns'] = []
+      pending = true
+      try {
+        if (target !== 1) await p.queue.enqueue(async signal => {
+          const result = p.fake ? await fakeVoices(spans) : await p.tellApart({ file: file!, helper: p.helper(), embedding, spans }, signal)
+          signal.throwIfAborted()
+          turns = result.turns
+        }, 'voices', id)
+        if (snapshot !== snapshotOf(id)) return 'changed'
+        const preview = { token: ++token, ...regroup(lines, turns, fixed, room, target) }
+        if (hasMic) preview.groups++
+        proposal = { id, snapshot, count, preview }
+        return preview
+      } catch { return 'failed' }
+      finally { pending = false }
+    },
+    take(id: string, request: number, selected: number[]) {
+      const saved = proposal
+      if (!saved || saved.id !== id || saved.preview.token !== request) return
+      proposal = undefined
+      if (saved.snapshot !== snapshotOf(id) || (p.store.meeting(id)?.expectedSpeakerCount ?? null) !== saved.count) return
+      const wanted = new Set(selected)
+      const changes = saved.preview.changes.filter(c => wanted.has(c.id))
+      if (changes.length === wanted.size && wanted.size) return changes
+    },
     run,
     catchUp,
     /**

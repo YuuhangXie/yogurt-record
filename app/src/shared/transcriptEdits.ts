@@ -11,3 +11,13 @@ export const MAX_EXPECTED_SPEAKERS = 100
 export function validSpeakerCount(value: unknown): value is number | null {
   return value === null || (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_EXPECTED_SPEAKERS)
 }
+
+export type RegroupLine = { id: number; before: string | null; after: string }
+export type GroupPreview = {
+  token: number
+  changes: RegroupLine[]
+  groups: number
+  protectedLines: number
+  uncertain: number
+}
+export type RegroupResult = GroupPreview | 'busy' | 'missing-model' | 'missing-audio' | 'changed' | 'failed'

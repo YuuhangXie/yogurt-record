@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       beta: ${{ steps.tag.outputs.beta }}
+      signed: ${{ steps.tag.outputs.signed }}
       mac: ${{ steps.tag.outputs.mac }}
       notarize_mac: ${{ steps.tag.outputs.notarize_mac }}
     steps:
@@ -29,6 +30,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
           INCLUDE_MAC_STABLE: ${{ vars.YOGURT_INCLUDE_MAC_STABLE }}
+          UNSIGNED_WINDOWS_TAG: ${{ vars.YOGURT_UNSIGNED_WINDOWS_TAG }}
           NOTARIZE_MAC_PRERELEASES: ${{ vars.YOGURT_NOTARIZE_MAC_PRERELEASES }}
         run: |
           set -euo pipefail
@@ -40,6 +42,18 @@ jobs:
           test "$RELEASE_TAG" = "v$(jq -r .version app/package.json)"
           mac=false
           if [ "$beta" = true ] || [ "$INCLUDE_MAC_STABLE" = true ]; then mac=true; fi
+          # Stable packages require publisher signing unless the repository owner
+          # selected this exact Windows-only tag. Never fall back on signing errors.
+          signed=false
+          if [ "$beta" = false ]; then
+            signed=true
+            if [ "$RELEASE_TAG" = "$UNSIGNED_WINDOWS_TAG" ]; then
+              test "$mac" = false || { echo "::error::The unsigned exception is Windows-only"; exit 1; }
+              signed=false
+              echo "::warning::Unsigned Windows installer requested for $RELEASE_TAG. The update manifest must still be signed."
+            fi
+          fi
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
           echo "mac=$mac" >> "$GITHUB_OUTPUT"
           notarize_mac=false
           if [ "$mac" = true ] && { [ "$beta" = false ] || [ "$NOTARIZE_MAC_PRERELEASES" = true ]; }; then notarize_mac=true; fi
@@ -54,7 +68,7 @@ jobs:
       ref: ${{ github.sha }}
       published_build: true
       skip_mac: ${{ needs.version.outputs.mac != 'true' }}
-      release: ${{ needs.version.outputs.beta == 'false' }}
+      release: ${{ needs.version.outputs.signed == 'true' }}
       notarize_mac: ${{ needs.version.outputs.notarize_mac == 'true' }}
     secrets:
       MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
@@ -87,6 +101,7 @@ jobs:
         working-directory: files
         env:
           BETA: ${{ needs.version.outputs.beta }}
+          SIGNED: ${{ needs.version.outputs.signed }}
           MAC: ${{ needs.version.outputs.mac }}
         run: |
           set -euo pipefail
@@ -95,13 +110,13 @@ jobs:
             required+=(Yogurt-mac-arm64.dmg Yogurt-mac-arm64.zip sparkle.xml sparkle-github.xml)
             if [ "$BETA" = false ]; then required+=(latest-mac.yml); fi
           fi
-          if [ "$BETA" = false ]; then
+          if [ "$SIGNED" = true ]; then
             required+=(Yogurt-windows-x64-setup.exe latest.yml)
           fi
           for f in "${required[@]}"; do
             test -s "$f" || { echo "::error::Missing release asset $f"; exit 1; }
           done
-          if [ "$BETA" = false ]; then
+          if [ "$SIGNED" = true ]; then
             cmp Yogurt-windows-x64.exe Yogurt-windows-x64-setup.exe
             if [ "$MAC" = true ]; then grep -Fq 'Yogurt-mac-arm64.zip' latest-mac.yml; fi
             grep -Fq 'Yogurt-windows-x64.exe' latest.yml
@@ -119,6 +134,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
           BETA: ${{ needs.version.outputs.beta }}
+          SIGNED: ${{ needs.version.outputs.signed }}
           NOTARIZE_MAC: ${{ needs.version.outputs.notarize_mac }}
         run: |
           set -euo pipefail
@@ -137,11 +153,16 @@ jobs:
                 notes="$notes Mac users on beta.10 or earlier need to install this disk image once to enable in-app updates."
               fi
               options+=(--prerelease --notes "$notes")
+            elif [ "$SIGNED" = false ]; then
+              options+=(--notes "Windows x64. The installer has no publisher signature. Verify its SHA-256 against the signed update manifest.")
             fi
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Yogurt Record ${RELEASE_TAG#v}" "${options[@]}"
           fi
           existing=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           assets=(files/*)
+          if [ "$SIGNED" = false ]; then
+            assets=(files/Yogurt-windows-x64.exe files/SHA256SUMS.txt files/update-manifest.json)
+          fi
           if [ "$BETA" = true ]; then
             assets=(files/Yogurt-mac-arm64.dmg files/Yogurt-windows-x64.exe files/Yogurt-mac-arm64.zip
               files/sparkle.xml files/sparkle-github.xml files/SHA256SUMS.txt files/update-manifest.json)

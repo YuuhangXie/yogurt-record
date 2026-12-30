@@ -9,7 +9,7 @@ import { probeRealtime } from './realtime'
 import { temporaryAudio, transcribeFileUrl } from './fileTranscription'
 
 function taskOf(value: unknown): ModelTask {
-  if (value !== 'transcription' && value !== 'summary') throw new ProviderError('invalid')
+  if (value !== 'transcription' && value !== 'summary' && value !== 'ask') throw new ProviderError('invalid')
   return value
 }
 
@@ -43,7 +43,7 @@ export function hookModelProviders(file: string, window: () => BrowserWindow | n
       trusted(event)
       const selected = taskOf(task)
       const model = prefs.candidate(selected, inputOf(input))
-      if (selected === 'summary') { await externalSummary(model).chat('Reply with OK.', () => {}, { maxTokens: 24 }); return }
+      if (selected !== 'transcription') { await externalSummary(model).chat('Reply with OK.', () => {}, { maxTokens: 24 }); return }
       const sample = clipStart()
       if (!sample) throw new ProviderError('test-sample')
       scenario = 'short'

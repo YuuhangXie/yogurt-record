@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
+import { VideoExport } from './VideoExport'
 import { Video } from './Icons'
 import { Modal } from './Modal'
 import { transcriptSpeaker } from '../../../shared/transcript'
@@ -94,6 +95,7 @@ function VideoPlayback({ id, close }: { id: string; close: () => void }) {
       onVolumeChange={() => sync()} onRateChange={() => sync()} onTimeUpdate={() => sync()}
       onError={() => setError(true)} />
     {error && <p role="alert" className="settings-description text-danger">{t('The video recording could not be played.')}</p>}
+    {!error && <VideoExport id={id} pause={() => video.current?.pause()} />}
     <div className="modal-actions">
       {hasCaptions && <button type="button" className="workspace-button" aria-pressed={captionsOn} onClick={() => setCaptionsOn(on => !on)}>{t('Subtitles')}</button>}
       <button type="button" className="workspace-button" onClick={close}>{t('Close')}</button>

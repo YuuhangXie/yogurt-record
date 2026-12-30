@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { MAX_EXPECTED_SPEAKERS, validSpeakerCount } from '../../../shared/transcriptEdits'
 import type { ScreenAudio, ScreenSource, ScreenSourceKind } from '../../../shared/screenRecording'
+import { SoundCheck } from './SoundCheck'
 import { Modal } from './Modal'
 import { Monitor } from './Icons'
 import { toasts } from './TrashToast'
@@ -90,7 +91,9 @@ export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClos
   const [microphone, setMicrophone] = useState<boolean>()
   const windows = window.yogurt.platform === 'win32'
   const canIsolate = kind === 'window' && !!sources?.some(source => source.appAudio)
-  const [busy, setBusy] = useState(false)
+  const [opening, setBusy] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const busy = opening || testing
   const [failed, setFailed] = useState(false)
   const [transcription, setTranscription] = useState<{ timing: 'live' | 'after-call' | 'manual'; needsLiveModel: boolean }>()
   useEffect(() => {
@@ -165,6 +168,9 @@ export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClos
             placeholder={t('Auto')} value={count} onChange={e => setCount(e.target.value)} />
         </label>}
       </div>
+      {windows && !opening && microphone !== undefined && (microphone || mode !== 'off') &&
+        <SoundCheck key={JSON.stringify([selected, mode, microphone])} source={selected} choice={{ mode, microphone }}
+          running={testing} onRunning={setTesting} disabled={!selected} />}
       {mode === 'app' && <p className="settings-description">{t('Includes child processes and may include other tabs. Check the audio level after starting.')}</p>}
       {kind === 'window' && mode === 'all' && <p className="settings-description">{t('Other apps and notifications may also be recorded.')}</p>}
       {mode === 'off' && microphone === false && <p className="settings-description">{t('Video only. No audio will be transcribed.')}</p>}

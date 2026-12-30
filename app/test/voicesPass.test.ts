@@ -393,3 +393,54 @@ describe("where the worker finds sherpa-onnx's libraries", () => {
     expect(workerEnv(env, 'darwin', '/x/sherpa')).toBe(env)
   })
 })
+
+describe('reviewing suggested speaker groups', () => {
+  it('previews only, accepts a subset and undoes without losing edited words', async () => {
+    const { voices, store, m, them, mic } = setup({ speakers: ['Speaker 1', 'Speaker 2', 'Speaker 3', 'Speaker 4'] })
+    const [, a, , c, d] = store.segments(m.id)
+    expect(store.editTranscript(m.id, { kind: 'rename', segmentId: a.id, speaker: '林' })).toBe('saved')
+    expect(store.editTranscript(m.id, { kind: 'text', segmentId: c.id, previousText: c.text, text: '校对后的内容' })).toBe('saved')
+    const preview = await voices.preview(m.id, null, store.protectedSpeakers(m.id))
+    if (typeof preview === 'string') throw new Error(preview)
+    expect(them()).toEqual(['林', 'Speaker 2', 'Speaker 3', 'Speaker 4'])
+    expect(preview).toMatchObject({ groups: 3, protectedLines: 1, uncertain: 0 })
+    expect(preview.changes.map(s => s.id)).toEqual([c.id, d.id])
+    const accepted = voices.take(m.id, preview.token, [c.id])!
+    expect(voices.take(m.id, preview.token, [c.id])).toBeUndefined()
+    expect(store.applyGrouping(m.id, accepted)).toBe('saved')
+    expect(them()).toEqual(['林', 'Speaker 2', '林', 'Speaker 4'])
+    expect(mic()).toEqual([null])
+    expect(store.protectedSpeakers(m.id)).toEqual(new Set([a.id, c.id]))
+    expect(store.undoTranscriptEdit(m.id)).toBe('saved')
+    expect(store.protectedSpeakers(m.id)).toEqual(new Set([a.id]))
+    expect(store.segments(m.id)[3]).toMatchObject({ ...c, text: '校对后的内容' })
+    expect(store.undoTranscriptEdit(m.id)).toBe('saved')
+    expect(store.segments(m.id)[3]).toEqual(c)
+  })
+  it('does not assign a voice shared by two names, or apply stale suggestions after an edit', async () => {
+    const { voices, store, m, them } = setup({ speakers: ['林', null, '周', null, 'Speaker 4'] })
+    const result = await voices.preview(m.id, null, new Set())
+    if (typeof result === 'string') throw new Error(result)
+    expect(result.uncertain).toBe(1)
+    expect(result.changes.map(c => c.before)).toEqual([null, null])
+    const line = store.segments(m.id)[2]
+    store.editTranscript(m.id, { kind: 'text', segmentId: line.id, previousText: line.text, text: '改过了' })
+    expect(voices.take(m.id, result.token, [line.id])).toBeUndefined()
+    expect(them()).toEqual(['林', null, '周', null, 'Speaker 4'])
+  })
+  it('keeps manual assignments intact even when their label looks automatic', async () => {
+    const { store, m, voices } = setup({ speakers: ['Speaker 8', null, 'Speaker 3'] })
+    const line = store.segments(m.id)[2]
+    store.editTranscript(m.id, { kind: 'assign', segmentId: line.id, speaker: 'Speaker 8', previousSpeaker: null })
+    const result = await voices.preview(m.id, 2, store.protectedSpeakers(m.id))
+    expect(result).toMatchObject({ groups: 2, protectedLines: 1, changes: [{ before: 'Speaker 3', after: 'Speaker 8' }] })
+    expect(store.applyGrouping(m.id, [{ id: line.id, before: 'Speaker 8', after: 'Speaker 9' }])).toBe('conflict')
+  })
+  it('leaves transcripts alone when the model or saved recording is missing', async () => {
+    for (const o of [{ on: () => false }, { audio: () => null }]) {
+      const { voices, m, them } = setup(o)
+      expect(await voices.preview(m.id, null, new Set())).toBe(o.audio ? 'missing-audio' : 'missing-model')
+      expect(them()).toEqual([null, null, null, null])
+    }
+  })
+})

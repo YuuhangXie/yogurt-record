@@ -8,7 +8,7 @@ test('records a window with live text, then plays the indexed video with caption
   const profile = mkdtempSync(join(tmpdir(), 'yogurt-screen-recording-'))
   const app = await electron.launch({
     args: [join(import.meta.dirname, '../out/main/index.js')],
-    env: { ...process.env, YOGURT_USER_DATA: profile, YOGURT_FAKE: '1' },
+    env: { ...process.env, YOGURT_USER_DATA: profile, YOGURT_FAKE: '1', YOGURT_EXPORT_PATH: join(profile, 'meeting.mp4') },
   })
   let closed = false
   try {
@@ -42,6 +42,13 @@ test('records a window with live text, then plays the indexed video with caption
     await expect(start).toBeDisabled()
     await picker.getByRole('combobox', { name: 'Recording source' }).selectOption('window')
     await picker.getByRole('button', { name: 'Shared window' }).click()
+    if (process.platform === 'win32') {
+      await picker.getByRole('button', { name: 'Test audio for 5 seconds' }).click()
+      await expect(start).toBeDisabled()
+      await expect(picker.getByRole('meter')).toHaveCount(2)
+      await expect(picker.getByRole('button', { name: 'Listen', exact: true }).first()).toBeVisible({ timeout: 15_000 })
+      await expect(page.getByTestId('note-stop')).toHaveCount(0)
+    }
     await picker.getByLabel('Expected speakers').fill('3')
     await start.click()
     const stop = page.getByTestId('note-stop')
@@ -102,6 +109,15 @@ test('records a window with live text, then plays the indexed video with caption
     await expect.poll(() => video.evaluate(element => { const v = element as HTMLVideoElement; return !v.seeking && Math.abs(v.currentTime - v.duration / 2) < 0.2 })).toBe(true)
     await video.evaluate(element => (element as HTMLVideoElement).play())
     await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+    await page.getByRole('button', { name: 'Export MP4' }).click()
+    await page.getByRole('button', { name: 'Save video' }).click()
+    await expect(page.getByText('Video exported.')).toBeVisible({ timeout: 16000 })
+    const { Input, FilePathSource, MP4 } = await import('mediabunny')
+    const output = new Input({ source: new FilePathSource(join(profile, 'meeting.mp4')), formats: [MP4] })
+    try {
+      expect(await (await output.getPrimaryVideoTrack())?.getCodec()).toBe('avc')
+      expect(await (await output.getPrimaryAudioTrack())?.getCodec()).toBe('aac')
+    } finally { output.dispose() }
     await app.close()
     closed = true
     const dir = join(recordings, readdirSync(recordings)[0])

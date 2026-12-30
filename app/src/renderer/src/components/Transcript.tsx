@@ -450,7 +450,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
     <Popover.Portal>
       <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={12} positionMethod="fixed" className="transcript-edit-positioner">
         <Popover.Popup className="menu-entry transcript-edit-popup" aria-label={t('Speaker groups')}>
-          <SpeakerGroups key={expectedSpeakerCount} id={id} expected={expectedSpeakerCount}
+          <SpeakerGroups key={expectedSpeakerCount} allowRegroup={!!canEdit && !recording} id={id} expected={expectedSpeakerCount}
             lines={savedLines.flatMap(line => line.id ? [{ ...line, id: line.id }] : [])} />
         </Popover.Popup>
       </Popover.Positioner>

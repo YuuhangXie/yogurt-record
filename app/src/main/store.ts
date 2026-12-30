@@ -1,7 +1,7 @@
 import { segmentSpeaker, speakerName } from './speakerName'
 import type { CallSample } from './callNames/attribute'
 import { transcriptionBusy, type TranscriptionState } from '../shared/transcription'
-import type { TranscriptEdit, TranscriptEditResult } from '../shared/transcriptEdits'
+import type { RegroupLine, TranscriptEdit, TranscriptEditResult } from '../shared/transcriptEdits'
 import { withoutTranscriptCopies } from '../shared/transcriptCopies'
 import { reconcileTranscript, type Correction } from './reconcileTranscript'
 import { eventIds, type CalEvent } from './calendar'
@@ -688,6 +688,43 @@ export class Store {
   private transcriptEditable(id: string): boolean {
     const meeting = this.meeting(id)
     return !!meeting && meeting.trashedAt == null && meeting.state !== 'recording' && !transcriptionBusy(meeting.transcriptionState)
+  }
+
+  protectedSpeakers(id: string): Set<number> {
+    const rows = this.db.prepare(`SELECT c.segment_id FROM transcript_corrections c JOIN segments s ON s.id=c.segment_id
+      WHERE s.meeting_id=? AND c.speaker_set=1`).all(id)
+    return new Set(rows.map(r => Number(r.segment_id)))
+  }
+
+  applyGrouping(id: string, suggestions: RegroupLine[]): TranscriptEditResult {
+    if (!this.transcriptEditable(id)) return 'unavailable'
+    if (!suggestions.length || new Set(suggestions.map(s => s.id)).size !== suggestions.length) return 'invalid'
+    const changes: TranscriptChange[] = []
+    const existing = this.db.prepare('SELECT * FROM transcript_corrections WHERE segment_id=?')
+    const lines = new Map(this.segments(id).map(s => [s.id, s]))
+    for (const s of suggestions) {
+      const line = lines.get(s.id)
+      const correction = existing.get(s.id) as Correction | undefined
+      if (!line || line.hidden || line.speaker !== s.before || correction?.speaker_set) return 'conflict'
+      if (!segmentSpeaker(s.after) || s.before === s.after) return 'invalid'
+      changes.push({ id: line.id, before: { text: line.text, speaker: line.speaker, correction }, after: { text: line.text, speaker: s.after } })
+    }
+    this.db.exec('BEGIN')
+    try {
+      const update = this.db.prepare('UPDATE segments SET speaker=? WHERE meeting_id=? AND id=?')
+      const save = this.db.prepare('INSERT OR REPLACE INTO transcript_corrections VALUES (?,?,?,?,?)')
+      for (const c of changes) {
+        const prior = c.before.correction
+        // An accepted suggestion is an explicit correction, including across a new transcription.
+        save.run(c.id, prior?.original_text ?? c.before.text, prior?.replacement ?? null, 1, c.after.speaker)
+        update.run(c.after.speaker, id, c.id)
+      }
+      this.db.prepare("UPDATE library_sources SET signature='' WHERE meeting_id=?").run(id)
+      this.db.exec('COMMIT')
+    } catch (e) { this.db.exec('ROLLBACK'); throw e }
+    this.transcriptHistory.push({ meetingId: id, changes })
+    if (this.transcriptHistory.length > 30) this.transcriptHistory.shift()
+    return 'saved'
   }
 
   editTranscript(id: string, edit: TranscriptEdit): TranscriptEditResult {

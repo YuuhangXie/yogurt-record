@@ -178,6 +178,16 @@ jobs:
         if: runner.os == 'Windows'
         with:
           python-version: '3.12'
+      - name: Fetch verified previous installer for the Windows upgrade test
+        if: runner.os == 'Windows' && github.repository == 'YuuhangXie/yogurt-record'
+        shell: pwsh
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'Yogurt-previous.exe'
+          curl.exe --fail --location --retry 3 --output $old 'https://github.com/YuuhangXie/yogurt-record/releases/download/v0.4.0-beta.15/Yogurt-windows-x64.exe'
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $old -Algorithm SHA256).Hash -ne '47ce7258ca8314585dbdc4199f9c58d63b8c10eefba0dfe53ef2e59f0e21f50f') {
+            throw 'Previous installer failed verification'
+          }
+          "YOGURT_PREVIOUS_INSTALLER=$old" >> $env:GITHUB_ENV
       - name: Click through the installer (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 25

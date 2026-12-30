@@ -67,4 +67,8 @@ Put signing configuration in the `release-signing` environment when the reposito
 
 Set the repository Actions variable `YOGURT_NOTARIZE_MAC_PRERELEASES` to `true` once the Apple credentials are in place. Beta tags will produce a signed and notarized Mac installer without requiring Windows signing. The build validates the notarization tickets and Gatekeeper status for the app and disk image before publishing the installer. Without Apple credentials, beta tags use ad-hoc Mac signing and macOS can require a first-launch exception.
 
-Configure Azure Artifact Signing with a federated identity for this repository and environment before a stable Windows release. Private installers are downloaded by signed-in repository members. The builds keep the in-app updater disabled because GitHub requires credentials to read private release assets.
+For a signed stable Windows release, configure Azure Artifact Signing with a federated identity for this repository and environment. For a Windows-only release without publisher signing, set the Actions variable `YOGURT_UNSIGNED_WINDOWS_TAG` to the exact tag, such as `v0.4.0`, before pushing it. Keep `YOGURT_INCLUDE_MAC_STABLE` off. The workflow still signs the update manifest, stages a draft and leaves publication to the maintainer. Verify the installer and remove the variable after the release. A signing failure never selects this path automatically.
+
+The Windows CI installer check on this repository upgrades a checksum-pinned beta.15 installation in a disposable runner profile. It checks a synthetic meeting with manual corrections and a custom model folder after restart. The script resets the profile and should only run on a disposable machine.
+
+Private installers are downloaded by signed-in repository members. The builds keep the in-app updater disabled because GitHub requires credentials to read private release assets.

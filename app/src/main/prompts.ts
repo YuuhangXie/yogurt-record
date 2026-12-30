@@ -6,7 +6,7 @@ import type { PromptAction, PromptView } from '../shared/types'
 import { t } from '../shared/i18n'
 import { floatingType, floatOverFullScreen } from './float'
 import { activeMeeting, onMeetingStop } from './meeting'
-import { TENCENT_MEETING } from './tencentMeeting'
+import { isOfficeCall, meetingLabel, TENCENT_MEETING } from './tencentMeeting'
 
 const BACKGROUND = process.env.YOGURT_BACKGROUND === '1'
 const ACTIONS: readonly string[] = ['take-notes', 'record-screen', 'close', 'stop', 'keep-going'] satisfies PromptAction[]
@@ -118,9 +118,9 @@ export function createPrompts(d: {
 
   return {
     offer(p: Prompt) {
-      const screenOption = p.app === TENCENT_MEETING && !!d.recordScreen
+      const screenOption = (p.app === TENCENT_MEETING || isOfficeCall(p.app)) && !!d.recordScreen
       prompt = p
-      show({ kind: 'start', key: p.key, app: screenOption ? t('Tencent Meeting') : p.app, title: p.title, ...(screenOption ? { screenOption } : {}) })
+      show({ kind: 'start', key: p.key, app: meetingLabel(p.app), title: p.title, ...(screenOption ? { screenOption } : {}) })
     },
     askStop(m: Meeting) { prompt = null; show({ kind: 'stop', meetingId: m.id, title: m.title }) },
     hide: close,

@@ -1,8 +1,8 @@
 import type { CalEvent } from './calendar'
-import { TENCENT_MEETING, TENCENT_ROOM_KEY } from './tencentMeeting'
+import { isOfficeCall, type Rooms, TENCENT_MEETING, TENCENT_ROOM_KEY } from './tencentMeeting'
 
 export type MicApp = { bundleId: string; name: string; /** the process on the mic */ pid?: number; /** the window's title, when known */ title?: string }
-export type Signals = { micApps: MicApp[]; events: CalEvent[]; recording: boolean; runningApps?: string[]; tencentRoom?: boolean }
+export type Signals = Rooms & { micApps: MicApp[]; events: CalEvent[]; recording: boolean; runningApps?: string[] }
 export type Prompt = { key: string; /** the event's title; empty with no event (the window words it) */ title: string; app: string | null; event: CalEvent | null }
 /** keys of prompts the person closed */
 export type Dismissals = ReadonlySet<string>
@@ -14,6 +14,10 @@ export const CALL_SILENCE_MS = 60_000
 type CallApp = { id: string; name: string; browser?: boolean }
 // Apps that make calls. Browsers only count with a sign of a call (see decide).
 const MAC_APPS: CallApp[] = [
+  { id: 'com.electron.lark', name: 'Feishu' },
+  { id: 'com.larksuite.larkApp', name: 'Lark' },
+  { id: 'com.alibaba.DingTalkMac', name: 'DingTalk' },
+  { id: 'com.tencent.WeWorkMac', name: 'WeCom' },
   { id: 'us.zoom.xos', name: 'Zoom' },
   { id: 'com.microsoft.teams', name: 'Teams' },
   { id: 'com.microsoft.teams2', name: 'Teams' }, // the new Teams
@@ -50,6 +54,8 @@ const named = (name: string, ids: string[], browser?: boolean): CallApp[] => ids
 const APPS_BY_OS: Record<string, CallApp[]> = {
   darwin: MAC_APPS,
   win32: [
+    ...named('Feishu', ['feishu.exe']), ...named('Lark', ['lark.exe']),
+    ...named('DingTalk', ['dingtalk.exe']), ...named('WeCom', ['wxwork.exe']),
     ...named('Zoom', ['zoom.exe']), ...named('Teams', ['ms-teams.exe', 'teams.exe']),
     ...named('Webex', ['webex.exe', 'ciscocollabhost.exe', 'atmgr.exe', 'webexmta.exe']), ...named('Slack', ['slack.exe']),
     ...named('Discord', ['discord.exe']), ...named('WhatsApp', ['whatsapp.exe', 'whatsapp.root.exe']),
@@ -100,11 +106,28 @@ export const callAppName = (bundleId: string, runningApps?: readonly string[]): 
 export const micPids = (micApps: readonly MicApp[], runningApps: readonly string[] | undefined, app: string): number[] =>
   micApps.flatMap((m) => (m.pid !== undefined && callAppName(m.bundleId, runningApps) === app ? [m.pid] : []))
 
-/** The browser to ask for the front tab's name when this process is on the mic; null for apps that are not browsers */
+/** Only look up the title when a window is needed to distinguish a call from other mic use. */
 export const tabTitleApp = (bundleId: string): string | null => {
   const a = appOf(bundleId)
-  return a?.browser ? a.id : null
+  return a && (a.browser || isOfficeCall(a.name)) ? a.id : null
 }
+
+// Voice notes and dictation also use the mic. Require a call title, a matching
+// meeting link, or a native in-call toolbar (also works when joining muted).
+const CALL_TITLE = /视频会议|視訊會議|视频通话|視訊通話|语音通话|語音通話|正在通话|通话中|会议中|會議中|飞书会议|飛書會議|钉钉会议|釘釘會議|企业微信会议|\b(?:video call|video meeting|lark meeting|in a call)\b/i
+const MEETING_HOSTS: Record<string, string[]> = {
+  Feishu: ['vc.feishu.cn', 'meeting.feishu.cn'], Lark: ['vc.larksuite.com'],
+  DingTalk: ['meeting.dingtalk.com'], WeCom: ['meeting.tencent.com', 'meeting.work.weixin.qq.com'],
+}
+function officeEvent(name: string, events: CalEvent[], now: number) {
+  return matchEvent(events.filter(e => {
+    try { return MEETING_HOSTS[name]?.includes(new URL(e.url ?? '').hostname) } catch { return false }
+  }), now)
+}
+export const roomNames = (s: Rooms) => (s.roomApps ?? []).flatMap(id => {
+  const app = APPS.find(a => a.id === id)
+  return app && isOfficeCall(app.name) ? [app.name] : []
+})
 
 const WEB_CALL = /\b(meet|teams|zoom)\b/i
 
@@ -127,10 +150,22 @@ export function decide(s: Signals, now: number, recent: Dismissals): Prompt | nu
     }), now)
     return { key: TENCENT_ROOM_KEY, title: event?.title ?? '', app: TENCENT_MEETING, event }
   }
+  for (const id of s.roomApps ?? []) {
+    const app = APPS.find(a => a.id === id)
+    if (!app || !isOfficeCall(app.name) || recent.has(`app:${id}`)) continue
+    const event = officeEvent(app.name, s.events, now)
+    return { key: `app:${id}`, title: event?.title ?? '', app: app.name, event }
+  }
   const event = matchEvent(s.events, now)
   for (const m of s.micApps) {
     const app = micApp(m.bundleId, s.runningApps)
     if (!app) continue
+    if (isOfficeCall(app.name)) {
+      const key = `app:${app.id}`
+      const meeting = officeEvent(app.name, s.events, now)
+      if (recent.has(key) || (!meeting && !CALL_TITLE.test(m.title ?? ''))) continue
+      return { key, title: meeting?.title ?? '', app: app.name, event: meeting }
+    }
     if (app.browser && !event?.url && !(m.title && WEB_CALL.test(m.title))) continue
     // one meeting, one key: the event's, else the app's
     const key = event ? `event:${event.id}:${event.start}` : `app:${app.id}`

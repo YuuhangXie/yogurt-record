@@ -638,3 +638,14 @@ button.settings-row:focus-visible { --arrow-offset:2px;background-color:var(--ro
 .screen-source span { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-testid="meeting-video-player"] { width: min(900px, calc(100vw - 32px)); }
 [data-testid="meeting-video-player"] video { display: block; width: 100%; max-height: 68vh; background: #111; }
+
+.screen-test, .screen-test > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.screen-test { gap: 8px 16px; font-size: 13px; }
+.screen-test meter { width: 80px; accent-color: var(--accent); }
+.screen-test .ghost-btn { padding-inline: 8px; }
+.regroup-preview { display: grid; gap: 8px; max-height: 222px; overflow-y: auto; font-size: 13px; }
+.regroup-preview label { display: flex; align-items: start; gap: 8px; cursor: pointer; padding: 6px; border-radius: 6px; overflow-wrap: anywhere; }
+.regroup-preview label:hover { background: var(--bg); }
+.regroup-preview input { accent-color: var(--accent); margin-top: 3px; }
+.recording-export { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; font-size: 13px; padding: 12px 20px 0; }
+.recording-export :is(input, progress) { accent-color: var(--accent); vertical-align: middle; }
