@@ -57,11 +57,18 @@ impl Track {
         }
     }
 
+    fn save_failed(&self) {
+        out::warn(if self.name == "me" { "mic-write-failed" } else { "system-write-failed" });
+    }
+
     pub fn open_writer(&mut self) {
         // part 0 starts a meeting's folder fresh; a later part never touches what is there
         match OpusWriter::create(&self.path, self.fresh) {
             Ok(w) => self.writer = Some(w),
-            Err(e) => out::log(&format!("can't write {}: {e}", self.path.display())),
+            Err(e) => {
+                out::log(&format!("can't write {}: {e}", self.path.display()));
+                self.save_failed();
+            }
         }
     }
 
@@ -150,6 +157,7 @@ impl Track {
             Err(e) => {
                 out::log(&format!("{}: can't write audio: {e}", self.name));
                 self.writer = None;
+                self.save_failed();
             }
         }
     }
@@ -179,6 +187,7 @@ impl Track {
             Ok(()) => true,
             Err(e) => {
                 out::log(&format!("{}: {e}", self.name));
+                self.save_failed();
                 false
             }
         }

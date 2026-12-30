@@ -18,6 +18,7 @@ pub struct Options {
     pub mic: Option<String>,
     pub mic_muted: bool,
     pub speech: bool,
+    pub system: win::SystemAudio,
 }
 
 struct Recorder {
@@ -26,6 +27,7 @@ struct Recorder {
     mic: Option<Stream>,
     /// one stream per output; more than one is mixed
     sys: Vec<Stream>,
+    system: win::SystemAudio,
     mix: Option<Mix>,
     paused: bool,
     mic_muted: bool,
@@ -49,6 +51,7 @@ pub fn run(dir: &Path, o: Options) -> i32 {
         them: Track::new("them", dir, o.part, o.start_ms),
         mic: None,
         sys: Vec::new(),
+        system: o.system,
         mix: None,
         paused: false,
         mic_muted: o.mic_muted,
@@ -218,14 +221,17 @@ impl Recorder {
     }
 
     fn start_system(&mut self) {
-        match win::start_system(self.tx.clone(), self.clock) {
+        if matches!(self.system, win::SystemAudio::Off) { return; }
+        match win::start_system(self.tx.clone(), self.clock, self.system) {
             Ok(s) => {
                 self.sys = s;
                 self.new_mix();
             }
             Err(e) => {
                 log(&format!("system audio failed: {e:?}"));
-                out::warn("no-system-audio");
+                out::warn(if matches!(self.system, win::SystemAudio::Window(..)) {
+                    "app-audio-unavailable"
+                } else { "no-system-audio" });
             }
         }
     }
@@ -364,7 +370,10 @@ impl Recorder {
         let end = self.me.pts.max(self.them.pts);
         self.me.pad_to(end);
         self.them.pad_to(end);
-        self.me.finish();
-        self.them.finish();
+        let me_ok = self.me.finish();
+        let them_ok = self.them.finish();
+        if !me_ok || !them_ok {
+            log(&format!("audio save incomplete: mic={me_ok} system={them_ok}"));
+        }
     }
 }

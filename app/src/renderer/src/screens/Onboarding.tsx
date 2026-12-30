@@ -18,7 +18,7 @@ import { t } from '../../../shared/i18n'
  * with a picture of what it does. Every one can be put off ("Not now"); home's Finish setup and Settings have them
  * again. Then the download, if it isn't done yet. The models keep downloading in the background the whole time.
  */
-export function Onboarding({ state, plan, onDone }: { state: SetupState; plan: OnboardingPlan; onDone(): void }) {
+export function Onboarding({ state, plan, onDone, onEnter }: { state: SetupState; onEnter(): void; plan: OnboardingPlan; onDone(): void }) {
   const screens = useMemo(() => screensOf(plan.steps), [plan])
   const [stage, setStage] = useState<'intro' | 'steps' | 'granola' | 'progress'>(plan.intro ? 'intro' : screens.length ? 'steps' : plan.granola ? 'granola' : 'progress')
   const [i, setI] = useState(0)
@@ -40,7 +40,7 @@ export function Onboarding({ state, plan, onDone }: { state: SetupState; plan: O
           ? <CalendarLinkScreen key={screen.id} state={state} progress={progress} onNext={next} />
           : <PermissionScreen key={screen.id} screen={screen} state={state} progress={progress} onNext={next} />)
           : stage === 'granola' ? <GranolaStep state={state} progress={progress} onNext={() => { void window.yogurt.granola.dismiss().finally(finish) }} />
-          : <Ready state={state} />}
+          : <Ready state={state} onEnter={onEnter} />}
     </div>
   )
 }
@@ -281,7 +281,7 @@ function GuideNote({ kind }: { kind: PermissionKind }) {
 }
 
 /** Speech setup: no choices to make. Home takes over when recording is ready; the notes model can arrive later. */
-function Ready({ state }: { state: SetupState }) {
+function Ready({ state, onEnter }: { state: SetupState; onEnter(): void }) {
   const [shown, setShown] = useState(0)
   const pct = Math.floor(shown * 100 + 1e-8)
   const error = state.phase === 'error'
@@ -290,8 +290,9 @@ function Ready({ state }: { state: SetupState }) {
     <Layout
       testId="setup-ready" motionKey={error ? 'error' : 'ready'} art={<ReadyArt fraction={state.fraction} paused={error} onShown={setShown} />}
       title={error ? t("Couldn't finish setting up") : c.title} text={error ? state.message ?? '' : c.text} textTestId={error ? 'setup-error' : undefined}
+      note={<button type="button" data-testid="setup-enter" className="ob-button quiet no-drag" onClick={onEnter}>{t('Open now and transcribe when ready')}</button>}
       actions={error ? (
-        <button data-testid="setup-retry" className="ob-button primary no-drag" onClick={() => void window.yogurt.setup.retry()}>{t('Try again')}</button>
+        <button data-testid="setup-retry"  className="ob-button primary no-drag" onClick={() => void window.yogurt.setup.retry()}>{t('Try again')}</button>
       ) : (
         <div className="ob-progress">
           <div data-testid="setup-progress" role="progressbar" aria-label={transcriptionPhase(state)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="ob-progress-track">

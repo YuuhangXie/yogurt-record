@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { statfs } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { isFake } from './paths'
@@ -9,6 +10,7 @@ import type { RecordingStart } from './meeting'
 import { createCrashPolicy } from './crashPolicy'
 import { createLevelLog } from './levelLog'
 import { micIsOff, type MicState } from '../shared/types'
+import { SCREEN_PARTIAL } from '../shared/screenRecording'
 import { helperFile } from '../shared/platform'
 
 /**
@@ -21,10 +23,10 @@ export type Track = 'me' | 'them'
  * no-mic: microphone access is off; no-system-audio: the computer's sound can't be recorded; device-changed: a device switch, recording goes on;
  * mic-gone: the mic the person chose went away (or can't be recorded from), and Auto took over
  */
-export type WarnCode = 'no-system-audio' | 'device-changed' | 'no-mic' | 'mic-gone'
+export type WarnCode = 'no-system-audio' | 'device-changed' | 'no-mic' | 'mic-gone' | 'mic-write-failed' | 'system-write-failed' | 'app-audio-unavailable' | 'low-disk' | 'disk-ok'
 /** Transcription trouble, shown like the recorder's hints: some audio could not be transcribed / no speech model yet / the queue overflowed */
 export type TranscribeWarn = 'transcribe-failed' | 'no-speech-model' | 'falling-behind' | 'live-paused'
-const WARN_CODES: readonly string[] = ['no-system-audio', 'device-changed', 'no-mic', 'mic-gone'] satisfies WarnCode[]
+const WARN_CODES: readonly string[] = ['no-system-audio', 'device-changed', 'no-mic', 'mic-gone', 'mic-write-failed', 'system-write-failed', 'app-audio-unavailable'] satisfies WarnCode[]
 /** The mic recording now, after each start or switch: uid null is Auto (the Mac's default input), name the device's */
 export type MicInUse = { uid: string | null; name: string | null }
 export type Level = { me: number; them: number }
@@ -203,9 +205,9 @@ function speechWords(x: unknown): { words?: SpeechFrame['words'] } {
 }
 
 /** A restart is the next part of the same meeting's files, starting at meeting time startMs; speech: Apple's live words in this locale; mic: the chosen mic's UID (none: Auto) */
-export type CaptureOpts = { part?: number; startMs?: number; speech?: string | null; mic?: string | null; micMuted?: boolean }
+export type CaptureOpts = { systemAudio?: import('./screenAudio').RecordingAudio['system']; part?: number; startMs?: number; speech?: string | null; mic?: string | null; micMuted?: boolean }
 export const captureArgs = (dir: string, o?: CaptureOpts): string[] =>
-  ['record', '--dir', dir, ...(o?.part ? ['--part', String(o.part), '--start-ms', String(Math.round(o.startMs ?? 0))] : []), ...(o?.speech ? ['--speech', o.speech] : []), ...(o?.mic ? ['--mic', o.mic] : []), ...(o?.micMuted ? ['--mic-muted'] : [])]
+  ['record', '--dir', dir, ...(o?.systemAudio ? ['--system-audio', o.systemAudio] : []), ...(o?.part ? ['--part', String(o.part), '--start-ms', String(Math.round(o.startMs ?? 0))] : []), ...(o?.speech ? ['--speech', o.speech] : []), ...(o?.mic ? ['--mic', o.mic] : []), ...(o?.micMuted ? ['--mic-muted'] : [])]
 
 export function startCapture(meetingDir: string, o?: CaptureOpts): Capture {
   mkdirSync(meetingDir, { recursive: true })
@@ -334,7 +336,7 @@ export async function settleRecording(capMs = 30_000): Promise<void> {
 export function foldersToJoin(meetingsDir: string): string[] {
   try {
     return readdirSync(meetingsDir, { withFileTypes: true })
-      .filter((d) => d.isDirectory() && readdirSync(join(meetingsDir, d.name)).some((f) => /^part\.\d+\.json$/.test(f)))
+      .filter((d) => d.isDirectory() && readdirSync(join(meetingsDir, d.name)).some((f) => f === SCREEN_PARTIAL || /^part\.\d+\.json$/.test(f)))
       .map((d) => join(meetingsDir, d.name))
   } catch { return [] }
 }
@@ -366,7 +368,7 @@ export async function recordingSettled(id: string, capMs = 30_000): Promise<void
 /** Records while a meeting is recording: starts with it, stops with it, restarts the helper if it dies (crashPolicy) */
 export function hookCapture(p: {
   dirOf: (id: string) => string
-  onStart: (fn: (m: Pick<RecordingStart, 'id' | 'resume' | 'transcriptionDeferred'>) => void) => unknown
+  onStart: (fn: (m: Pick<RecordingStart, 'id' | 'resume' | 'transcriptionDeferred' | 'audio'>) => void) => unknown
   onStop: (fn: (m: { id: string }) => void) => unknown
   /** ends the meeting when recording can't go on */
   stopMeeting: (id: string) => void
@@ -418,7 +420,8 @@ export function hookCapture(p: {
       if (!c.setMicMuted(muted, id)) unconfirmed(c, 'command-write')
       return true
     }
-    const micMuted = p.recordMicrophone?.() === false
+    const micMuted = (m.audio?.microphone ?? p.recordMicrophone?.()) === false
+    const systemAudio = m.audio?.system
     const s: NonNullable<typeof session> = session = { id: m.id, dir, parts: m.resume?.part ?? 0, paused: false, micState: micMuted ? 'off' : 'on', requestMic, startedAt: Date.now() - (m.resume?.startMs ?? 0), join: p.join ?? joinParts, settled, settle }
     finished.set(m.id, settled)
     const speech = m.transcriptionDeferred ? null : p.speech?.(m.id) ?? null
@@ -432,7 +435,7 @@ export function hookCapture(p: {
         const restart = () => {
           const startMs = Math.max(prev.endMs, Date.now() - s.startedAt)
           const restoreOff = s.micState !== 'on'
-          attach(begin(dir, { ...(restoreOff ? { micMuted: true } : {}), part: s.parts + 1, startMs, ...speechOpt, ...micOpt() }), restoreOff); s.parts++
+          attach(begin(dir, { ...(systemAudio ? { systemAudio } : {}), ...(restoreOff ? { micMuted: true } : {}), part: s.parts + 1, startMs, ...speechOpt, ...micOpt() }), restoreOff); s.parts++
         }
         if (s.paused) s.restart = restart
         else restart()
@@ -480,8 +483,26 @@ export function hookCapture(p: {
     }
     const base = m.resume ? { part: m.resume.part, startMs: m.resume.startMs, ...speechOpt } : speechOpt.speech ? speechOpt : undefined
     const mic = micOpt()
-    attach(begin(dir, base || mic.mic || micMuted ? { ...base, ...mic, ...(micMuted ? { micMuted } : {}) } : undefined))
+    attach(begin(dir, base || mic.mic || micMuted || systemAudio ? { ...(systemAudio ? { systemAudio } : {}), ...base, ...mic, ...(micMuted ? { micMuted } : {}) } : undefined))
     if (micMuted) micState('off')
+    let low = false, checking = false
+    const checkSpace = async () => {
+      if (checking || session !== s) return
+      checking = true
+      try {
+        const info = await statfs(dir)
+        const next = info.bsize * info.bavail < 1024 ** 3
+        if (next !== low && session === s) {
+          low = next
+          tell({ t: 'warn', code: low ? 'low-disk' : 'disk-ok' })
+        }
+      } catch { /* The writer reports actual I/O failures even on filesystems without statfs. */ }
+      finally { checking = false }
+    }
+    void checkSpace()
+    const timer = setInterval(checkSpace, 15_000)
+    timer.unref?.()
+    void settled.then(() => clearInterval(timer))
   })
   p.onStop((m) => { if (session?.id === m.id) void finish() })
 }

@@ -29,6 +29,7 @@ export function SpeakerGroups({ id, lines, expected }: { id: string; lines: Segm
       <button className="workspace-button" disabled={saving || !validSpeakerCount(count) || count === expected}>{t('Save')}</button>
       {error && <p role="alert" className="settings-description">{t('The transcript could not be edited. Try again.')}</p>}
     </form>
+    <p className="settings-description">{t('Count everyone speaking, including you. Used on the next supported file transcription. A silent microphone does not count.')}</p>
     <p className="settings-description">{t('Detected speaker groups')} <strong>{detected}</strong></p>
     {detected > 0 && expected != null && expected !== detected && <p className="settings-description">{t('Detected and expected speaker counts differ.')}</p>}
   </>

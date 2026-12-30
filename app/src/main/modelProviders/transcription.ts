@@ -215,11 +215,15 @@ export async function externalTranscript(id: string, tracks: Partial<Record<Trac
   } finally {
     await Promise.all([mic?.return(), system?.return()])
   }
+  return finishExternalTranscript(segments, echo)
+}
+
+export function finishExternalTranscript(segments: Omit<Segment, 'id'>[], echo: EchoDetector) {
   if (echo.present()) {
     const remote = segments.filter(line => line.track === 'them')
     for (const line of segments) {
       if (line.track !== 'me') continue
-      const confidence = echoConfidence(line, remote, { echo: true, correlatedAt: ms => echo.correlatedAt(ms), offsetMs: echo.offsetMs() })
+      const confidence = echoConfidence(line, remote, { echo: true, correlatedAt: ms => echo.correlatedAt(ms), over: (start, end) => echo.over(start, end), offsetMs: echo.offsetMs() })
       if (confidence) {
         line.hidden = true
         line.echoConfident = confidence === 'high'

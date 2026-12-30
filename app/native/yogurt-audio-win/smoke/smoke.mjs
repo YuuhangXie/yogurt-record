@@ -74,7 +74,7 @@ function protocolChecks(frames, label) {
   check(!frames.some((f) => f.t === 'bad' || f.t === 'torn'), `${label}: every line is JSON and every pcm payload is whole`)
   const known = new Set(['pcm', 'level', 'warn', 'mic', 'mic-muted', 'speech-off'])
   check(frames.every((f) => known.has(f.t)), `${label}: only messages the app knows`)
-  const codes = new Set(['no-system-audio', 'device-changed', 'no-mic', 'mic-gone'])
+  const codes = new Set(['no-system-audio', 'device-changed', 'no-mic', 'mic-gone', 'mic-write-failed', 'system-write-failed', 'app-audio-unavailable'])
   check(frames.filter((f) => f.t === 'warn').every((f) => codes.has(f.code)), `${label}: warnings are known codes`)
   const levels = frames.filter((f) => f.t === 'level')
   check(levels.every((l) => l.me >= 0 && l.me <= 1 && l.them >= 0 && l.them <= 1), `${label}: levels are 0..1`)
@@ -131,6 +131,14 @@ async function basic() {
   check(Math.abs(jinfo?.durationMs - (20000 + fed.inputMs)) <= 1, 'the joined file runs on meeting time', `${jinfo?.durationMs}`)
 
   // record with whatever the runner has (often no audio devices at all): it must still speak the protocol and stop cleanly
+  const restricted = await record(tmp('closed-window'), 800, [], ['--system-audio', '1:1', '--mic-muted'])
+  check(restricted.frames.some(f => f.code === 'app-audio-unavailable'), 'a closed app warns instead of opening whole-system capture')
+  check(!restricted.frames.some(f => f.t === 'pcm'), 'a missing window with mic off produces no live audio')
+  const blocked = tmp('unwritable')
+  mkdirSync(join(blocked, 'me.ogg'))
+  const partial = await record(blocked, 800, [], ['--system-audio', 'off', '--mic-muted'])
+  check(partial.frames.filter(f => f.code === 'mic-write-failed').length === 1, 'mic write failure reported once')
+  check(!partial.frames.some(f => f.code === 'no-system-audio' || f.code === 'system-write-failed'), 'audio off bypasses device capture')
   const r = tmp('record')
   const res = await record(r, 2500, [[600, 'pause'], [1000, 'resume'], [1300, 'mic auto'], [1500, 'mic {not-a-mic}']], ['--speech', 'en-US'])
   protocolChecks(res.frames, 'no devices')

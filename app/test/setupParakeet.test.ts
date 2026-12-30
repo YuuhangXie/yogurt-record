@@ -77,6 +77,14 @@ describe('the catalog', () => {
 })
 
 describe('a new install', () => {
+  it('starts with multilingual Whisper for Chinese without fetching an unused Parakeet model', async () => {
+    const { c, rec } = setup({ parakeet: parakeet({ preferWhisper: () => true, wantsWhisper: () => true }) })
+    await c.start(); await c.idle()
+    expect(c.state.phase).toBe('ready')
+    expect(rec.asked[0]).toBe(TURBO)
+    expect(rec.asked).not.toContain(PARAKEET)
+    expect(c.installed()?.asr).toContain(TURBO)
+  })
   it('a Mac downloads Parakeet and whisper base, nothing bigger, and is ready', async () => {
     const { c, rec } = setup()
     await c.start(); await c.idle()

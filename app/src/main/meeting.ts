@@ -16,7 +16,7 @@ let active: Meeting | null = null
 /** A stopped capture whose state/end time could not be saved. Kept for explicit retry while the app is open. */
 const pendingStops = new Map<string, Meeting>()
 
-export type RecordingStart = Meeting & { resume?: { part: number; startMs: number; startedAt: number; capturedMs: number } }
+export type RecordingStart = Meeting & { audio?: import('./screenAudio').RecordingAudio; resume?: { part: number; startMs: number; startedAt: number; capturedMs: number } }
 type Hook = (m: RecordingStart) => void
 let clock: { startedAt: number; before: number; pausedAt: number | null; pausedMs: number; measured: boolean } | null = null
 const starts: Hook[] = [], stops: Hook[] = [], savedStops: Hook[] = [], changes: Hook[] = [], binds: Hook[] = []
@@ -71,7 +71,7 @@ export const withStopState = <T extends Meeting>(m: T): T => {
   return pending ? { ...m, state: 'stopped', endedAt: pending.endedAt, ...(pending.durationMs == null ? {} : { durationMs: pending.durationMs }) } : m
 }
 
-export function startMeeting(p: { title: string; event: CalEvent | null; app: string | null; folderId?: string }): Meeting {
+export function startMeeting(p: { title: string; event: CalEvent | null; app: string | null; folderId?: string; audio?: RecordingStart['audio'] }): Meeting {
   if (!store) throw new Error('Meetings are not ready yet')
   if (active) return active
   const existing = p.event && eventIds(p.event).map((id) => store!.meetingForEvent(id)).find(Boolean)
@@ -88,7 +88,7 @@ export function startMeeting(p: { title: string; event: CalEvent | null; app: st
   })
   active = m
   clock = { startedAt: Date.now(), before: 0, pausedAt: null, pausedMs: 0, measured: false }
-  run(starts, m); run(changes, m)
+  run(starts, p.audio ? { ...m, audio: p.audio } : m); run(changes, m)
   return m
 }
 

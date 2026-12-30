@@ -99,7 +99,8 @@ export function App() {
   const [plan, setPlan] = useState<OnboardingPlan>()
   useEffect(() => { void window.yogurt.onboarding.plan().then(setPlan, () => setPlan({ intro: false, steps: [] })) }, [])
   const firstRunDone = !!plan && !plan.intro && !plan.granola && plan.steps.length === 0
-  const ready = setup?.phase === 'ready' && firstRunDone
+  const [enteredEarly, setEnteredEarly] = useState(false)
+  const ready = (setup?.phase === 'ready' || enteredEarly) && firstRunDone
   // the launch screen: up while Yogurt starts, and once it has shown, long enough to be seen
   // a later launch also waits for the models on disk to be checked
   const booted = !!setup && !!plan && !(setup.phase === 'checking' && firstRunDone)
@@ -237,10 +238,10 @@ export function App() {
   const inWorkspace = !starting && ready
   const page = starting
     ? <><TitleBar />{startupError ? <ReadError testId="setup-read-error" retry={() => setSetupAttempt(n => n + 1)} /> : boot}</>
-    : ready ? <Workspace route={route} meeting={meeting} folders={folders} go={go} back={settings || history.current.length ? back : undefined} forward={future.current.length ? forward : undefined} search={openSearch} shortcuts={openShortcuts} dismissDialogs={dismissDialogs}
+    : ready ? <Workspace pendingSetup={setup?.phase !== 'ready' ? setup : undefined} route={route} meeting={meeting} folders={folders} go={go} back={settings || history.current.length ? back : undefined} forward={future.current.length ? forward : undefined} search={openSearch} shortcuts={openShortcuts} dismissDialogs={dismissDialogs}
         settingsSidebar={settings && <SettingsSidebar onFilter={setIndexSettings} focus={settingsFocus} go={go} back={back} />}
         collapsed={!settings && sidebarCollapsed} sidebarMotion={!settings && sidebarMotion} toggleSidebar={toggleSidebar}>{screen}</Workspace>
-    : <><TitleBar />{setup.phase === 'checking' && firstRunDone ? boot : <Onboarding state={setup} plan={plan} onDone={() => setPlan({ intro: false, steps: [] })} />}</>
+    : <><TitleBar />{setup.phase === 'checking' && firstRunDone ? boot : <Onboarding state={setup} plan={plan} onEnter={() => setEnteredEarly(true)} onDone={() => setPlan({ intro: false, steps: [] })} />}</>
   return <AskRecordingWait value={recordingWait}>
     {mac && <MacLaunch active={launching} />}
     <div data-testid="app-shell" inert={launching || undefined} className={starting ? 'app-shell flex h-full flex-col bg-bg' : `app-shell h-full text-ink ${ready ? 'bg-transparent' : 'bg-bg'}`}>

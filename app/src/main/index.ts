@@ -3,7 +3,6 @@ import { validSpeakerCount, type TranscriptEdit, type TranscriptEditResult } fro
 import { hookModelProviders } from './modelProviders/ipc'
 import { hookExternalLive } from './modelProviders/liveCapture'
 import { longTranscript, useLongTranscription } from './modelProviders/fileTranscription'
-import { ProviderError } from './modelProviders/preferences'
 import { externalSummary } from './modelProviders/summary'
 import { externalTranscript } from './modelProviders/transcription'
 import { createModelStorage, modelsInUse } from './models'
@@ -115,6 +114,9 @@ import { startArgs, startReason, type StartReason } from './startReason'
 import { quitCalledOff, quitting, recordingQuitGuard, started as startedAfterQuit } from './quitByUser'
 import { deleteRecording } from './deleteRecording'
 import { AUDIO_SCHEME, audioExts, createAudioHandler, playbackFile, trackFile, type AudioExt } from './audio'
+import { SCREEN_RECORDING, SCREEN_PARTIAL } from '../shared/screenRecording'
+import { recoverScreenRecording } from './screenPlayback'
+import type { RecordingAudio } from './screenAudio'
 import { hookScreenRecording } from './screenRecording'
 import { readTencentRoom, TENCENT_MEETING } from './tencentMeeting'
 import { screenText } from './screenText'
@@ -276,6 +278,10 @@ function createSetup(): SetupController {
       off: parakeetOff,
       measure: isFake() ? (platform === 'darwin' ? fakeParakeetTry() : fakeParakeetMeasure()) : (model: string) => measureParakeet(model, { binary: parakeetServerPath(), clip: speedClipPath() ?? '', cpu: process.platform !== 'darwin', pidFile: timingPid() }),
       wantsWhisper,
+      preferWhisper: () => {
+        const s = loadSettings(join(userDataDir(), 'settings.json'))
+        return needsWhisper(spokenSetting(s), localeOf(s, systemLocale()))
+      },
       quiet: () => !transcribing(),
     },
   })
@@ -394,7 +400,7 @@ const fakeCallWatch: Watch = (ids, onLine) => {
 const macName = () => (isFake() ? process.env.YOGURT_FAKE_FULL_NAME ?? 'Sam Rivera' : macFullName())
 
 /** starting and pausing a recording the way home and the widget do, for AI apps (set once detection starts) */
-let recordingControls: { start(o: { eventId?: string; title?: string; folderId?: string }): Promise<StartResult>; pause(id: unknown, paused: unknown): boolean } | undefined
+let recordingControls: { start(o: { eventId?: string; title?: string; folderId?: string; audio?: RecordingAudio }): Promise<StartResult>; pause(id: unknown, paused: unknown): boolean } | undefined
 let openMeetingScreenPicker = () => {}
 
 /** the processes of a call app on the mic at the last reading (set once detection starts): names come only from them (#98) */
@@ -504,7 +510,7 @@ function startDetection() {
   updateWidgetVisibility = widget.visibilityChanged
   sendWidgetTranscript = widget.transcript
   /** The one way notes start: the card's Take notes, and home's Start notes and New note. Opens the note. */
-  function begin(p: { title: string; event: CalEvent | null; app: string | null; folderId?: string }) {
+  function begin(p: { title: string; event: CalEvent | null; app: string | null; folderId?: string; audio?: RecordingAudio }) {
     const alreadyRecording = !!activeMeeting()
     const m = startMeeting(p)
     const resume = resumesNote(m)
@@ -514,7 +520,7 @@ function startDetection() {
   // home: Start notes for a calendar event (looked up here, never taken from the page), or New note with none; an AI
   // app's start_recording the same way, with its own title if it gave one
   // gone: the event left the calendar since the page showed it (moved, cancelled); failed: anything else, in plain words on the page
-  const startNotes = async (o: { eventId?: string; title?: string; folderId?: string }): Promise<StartResult> => {
+  const startNotes = async (o: { eventId?: string; title?: string; folderId?: string; audio?: RecordingAudio }): Promise<StartResult> => {
     try {
       const cur = activeMeeting()
       if (cur) { goTo(`/note/${cur.id}`); return { id: cur.id, alreadyRecording: true } }
@@ -523,7 +529,7 @@ function startDetection() {
         event = (await comingUp()).find((e) => matchesEvent(e, o.eventId!)) ?? null
         if (!event) return { error: 'gone' }
       }
-      return begin({ title: o.title ?? event?.title ?? '', event, app: null, folderId: o.folderId })
+      return begin({ title: o.title ?? event?.title ?? '', event, app: null, folderId: o.folderId, audio: o.audio })
     } catch (e) {
       console.error('start notes failed', e)
       return { error: 'failed' }
@@ -744,8 +750,8 @@ app.whenReady().then(() => {
   const video = hookScreenRecording({
     window: () => win, dir: meetingDir, known: id => !!store.meeting(id), recording: () => !!activeMeeting(),
     openWindow: showMain,
-    start: async folderId => {
-      const result = await recordingControls?.start({ folderId })
+    start: async (folderId, audio) => {
+      const result = await recordingControls?.start({ folderId, audio })
       return result && 'id' in result && !result.alreadyRecording ? result.id : null
     },
     changed: () => win?.webContents.send('meetings:changed'),
@@ -770,7 +776,13 @@ app.whenReady().then(() => {
     win?.webContents.send('transcript:speakers', id)
     sendWidgetTranscript('transcript:speakers', id)
   }
-  initMeetings(store, () => loadSettings(settingsFile))
+  initMeetings(store, () => {
+    const settings = loadSettings(settingsFile)
+    if (!usesExternal('transcription') && !setup.installed()?.asr && settings.transcriptionTiming !== 'manual') {
+      return { ...settings, transcriptionTiming: 'after-call' as const }
+    }
+    return settings
+  })
   // the person's own names, never given to the other side: the one in Settings and the Mac's
   setCalendarSelection(() => loadSettings(settingsFile))
   setCalendarOwnEmail(email => {
@@ -1043,6 +1055,7 @@ app.whenReady().then(() => {
     changed: () => { win?.webContents.send('meetings:changed'); void indexer.schedule() },
   })
   let finishing = false, discardUnsaved = false
+  const decodeTrack = (path: string) => path.endsWith('.wav') ? uploadedAudio(path) : helperDecode(audioHelperPath(), path)
   const savedTranscriptions = createSavedTranscriptions({
     store, ready: () => usesExternal('transcription') || !!setup.installed()?.asr, recording: () => !!activeMeeting() || !!resumingId || finishing, live: transcriptOpen,
     tracks: async id => {
@@ -1050,8 +1063,7 @@ app.whenReady().then(() => {
       const tracks: Partial<Record<'me'|'them',AsyncIterable<Float32Array>>> = {}
       for(const track of ['me','them'] as const) {
         const file=trackFile(meetingDir(id),track,audioKinds)
-        if(file?.endsWith('.wav'))tracks[track]=uploadedAudio(file)
-        else if(file)tracks[track]=helperDecode(audioHelperPath(),file)
+        if (file) tracks[track] = decodeTrack(file)
       }
       return tracks
     },
@@ -1066,15 +1078,11 @@ app.whenReady().then(() => {
             const path = trackFile(meetingDir(id), track, audioKinds)
             return path ? [[track, path]] : []
           }))
-          try {
-            const segments = await longTranscript(id, provider, files, meeting?.expectedSpeakerCount, options.signal ?? new AbortController().signal, options.preview)
-            options.signal?.throwIfAborted()
-            options.save(segments)
-            return true
-          } catch (error) {
-            if (!(error instanceof ProviderError) || ![400, 404, 405, 413, 422].includes(error.status ?? 0)) throw error
-            console.warn('Long transcription route rejected; using the configured short-file endpoint', error.message)
-          }
+          const segments = await longTranscript(id, provider, files, meeting?.expectedSpeakerCount,
+            options.signal ?? new AbortController().signal, options.preview, decodeTrack)
+          options.signal?.throwIfAborted()
+          options.save(segments)
+          return true
         }
         const segments = await externalTranscript(id, tracks, provider, options.signal, options.preview)
         options.signal?.throwIfAborted()
@@ -1155,6 +1163,13 @@ app.whenReady().then(() => {
       clearTimeout(timer)
       await rejoined
       if (finishing || !store.meeting(id)) return { error: 'failed' }
+      if (platform === 'win32' && [SCREEN_RECORDING, SCREEN_PARTIAL].some(name => existsSync(join(meetingDir(id), name)))) {
+        const options = { type: 'question' as const, message: t('Resume with all system audio?'),
+          detail: t('This adds audio only. The previous window selection no longer applies. Your microphone follows Recording settings.'),
+          buttons: [t('Cancel'), t('Continue')], defaultId: 0, cancelId: 0, noLink: true }
+        const answer = win && !win.isDestroyed() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+        if (answer.response !== 1 || activeMeeting()) return { error: 'failed' }
+      }
       const append = await prepareAppend(join(userDataDir(), 'meetings', id))
       // Deleted audio must not restart a retained transcript at zero.
       if (!append.startMs) append.startMs = store.segments(id, { hidden: true }).reduce((end, s) => Math.max(end, s.endMs), Math.max(append.startMs, store.meeting(id)?.durationMs ?? 0))
@@ -1345,6 +1360,7 @@ app.whenReady().then(() => {
   const rejoined = rejoinInterrupted(join(userDataDir(), 'meetings'), async dir => {
     const id = basename(dir), meeting = store.meeting(id)
     if (!meeting || meeting.trashedAt != null || activeMeeting() || resumingId) return
+    if (await recoverScreenRecording(dir)) win?.webContents.send('meetings:changed')
     await joinParts(dir)
   })
   // meetings whose notes a quit or crash cut short: caught up once the models are ready, one at a time

@@ -74,6 +74,17 @@ describe('start cards', () => {
     clock += 9000
     await w.tick()
     expect(log).toEqual([])
+    clock += 22_000
+    silent = 0
+    await w.tick()
+    expect(log).toEqual([])
+    silent = 16_000
+    await w.tick()
+    await w.tick()
+    expect(log).toEqual(['stop'])
+    reading.tencentRoom = true
+    await w.tick()
+    expect(log).toEqual(['stop', 'hide'])
   })
   // A real call: Zoom lets go of the mic for a few seconds when someone switches headsets or toggles mute, and the
   // calendar event can end while the call goes on. None of that is a new call: one offer per call, never a stream of them.

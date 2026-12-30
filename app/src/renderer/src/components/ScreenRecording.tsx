@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { t } from '../../../shared/i18n'
-import type { ScreenSource, ScreenSourceKind } from '../../../shared/screenRecording'
+import type { ScreenAudio, ScreenSource, ScreenSourceKind } from '../../../shared/screenRecording'
 import { Modal } from './Modal'
 import { Monitor } from './Icons'
 import { toasts } from './TrashToast'
@@ -83,12 +83,18 @@ export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClos
   const [kind, setKind] = useState(initialKind)
   const [sources, setSources] = useState<ScreenSource[]>()
   const [selected, setSelected] = useState('')
+  const [mode, setMode] = useState<ScreenAudio['mode']>('all')
+  const [microphone, setMicrophone] = useState<boolean>()
+  const windows = window.yogurt.platform === 'win32'
+  const canIsolate = kind === 'window' && !!sources?.some(source => source.appAudio)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [transcription, setTranscription] = useState<{ timing: 'live' | 'after-call' | 'manual'; needsLiveModel: boolean }>()
   useEffect(() => {
     let active = true
-    void Promise.all([window.yogurt.settings.get(), window.yogurt.modelProviders.get()]).then(([settings, models]) => {
+    const prefs = window.yogurt.settings.get()
+    void prefs.then(settings => { if (active) setMicrophone(settings.recordMicrophone) }, () => { if (active) setMicrophone(false) })
+    void Promise.all([prefs, window.yogurt.modelProviders.get()]).then(([settings, models]) => {
       if (active) setTranscription({ timing: settings.transcriptionTiming, needsLiveModel: models.transcription.mode === 'external' && !models.transcription.liveModel })
     }).catch(() => {})
     return () => { active = false }
@@ -96,6 +102,7 @@ export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClos
   useEffect(() => {
     let active = true
     setSelected('')
+    setMode(old => old === 'app' ? 'off' : old)
     setSources(undefined)
     setFailed(false)
     void window.yogurt.screenRecording.sources(kind).then(value => {
@@ -110,7 +117,7 @@ export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClos
     let id: string | null = null
     const api = window.yogurt.screenRecording
     try {
-      if (!await api.select(selected)) throw new Error('Capture source changed')
+      if (microphone === undefined || !await api.select(selected, { mode, microphone })) throw new Error('Capture source changed')
       stream = await navigator.mediaDevices.getDisplayMedia({ audio: false,
         video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 24 } } })
       id = await api.begin(folderId)
@@ -139,18 +146,30 @@ export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClos
           <span title={source.name}>{source.name}</span>
         </button>)}
       </div> : <p className="settings-description" role="status">{sources ? t('No recording sources found.') : t('Loading…')}</p>}
-      {transcription && <div className="settings-description">
+      {windows && <label>{t('Sound source')}
+        <select className="settings-select" disabled={busy} value={mode} onChange={e => setMode(e.target.value as ScreenAudio['mode'])}>
+          <option value="all">{t('All system audio')}</option>
+          {canIsolate && <option value="app">{t('Selected app only')}</option>}
+          <option value="off">{t('No system audio')}</option>
+        </select>
+      </label>}
+      <label><input type="checkbox" checked={microphone ?? false} disabled={busy || microphone === undefined}
+        onChange={e => setMicrophone(e.target.checked)} /> {t('Record microphone')}</label>
+      {mode === 'app' && <p className="settings-description">{t('Includes child processes and may include other tabs. Check the audio level after starting.')}</p>}
+      {kind === 'window' && mode === 'all' && <p className="settings-description">{t('Other apps and notifications may also be recorded.')}</p>}
+      {mode === 'off' && microphone === false && <p className="settings-description">{t('Video only. No audio will be transcribed.')}</p>}
+      {(mode !== 'off' || microphone) && transcription && <div className="settings-description">
         {transcription.timing === 'live' ? t('Yogurt transcribes while you record.') : transcription.timing === 'manual'
           ? t('You can transcribe each call when you are ready.') : transcription.needsLiveModel
             ? t('Configure a real-time model to transcribe while recording.') : t('Yogurt transcribes after you stop recording.')}
         {transcription.timing !== 'live' && <button type="button" className="ghost-btn ms-2" onClick={() => { onClose(); window.yogurt.nav.go('/settings/recording') }}>{t('Model settings')}</button>}
       </div>}
-      {(failed || settings) && <p role={failed ? 'alert' : undefined} className="settings-description text-danger">{t('Screen recording could not start. Check your screen recording permission and try again.')}</p>}
+      {(failed || settings) && <p role={failed ? 'alert' : undefined} className="settings-description text-danger">{mode === 'app' ? t('Could not capture this app. Select the window again or choose another sound source.') : t('Screen recording could not start. Check your screen recording permission and try again.')}</p>}
       {settings && <button type="button" className="workspace-button" onClick={() => void window.yogurt.permissions.open('systemAudio')}>{t('Open System Settings')}</button>}
     </div>
     <div className="modal-actions">
       <button type="button" className="ghost-btn" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
-      <button type="button" className="workspace-button primary" disabled={busy || !selected} onClick={() => void start()}>{t('Record')}</button>
+      <button type="button" className="workspace-button primary" disabled={busy || !selected || microphone === undefined || (mode === 'app' && !canIsolate)} onClick={() => void start()}>{t('Record')}</button>
     </div>
   </Modal>
 }

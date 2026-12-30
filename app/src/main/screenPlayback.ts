@@ -1,7 +1,29 @@
 import { existsSync } from 'node:fs'
-import { rename, rm } from 'node:fs/promises'
+import { link, lstat, rename, rm, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { SCREEN_PLAYBACK, SCREEN_RECORDING } from '../shared/screenRecording'
+import { SCREEN_PARTIAL, SCREEN_PLAYBACK, SCREEN_RECORDING } from '../shared/screenRecording'
+
+// After an interrupted capture, only promote a real WebM with at least one
+// encoded video frame. A hard link cannot overwrite an existing saved file.
+export async function recoverScreenRecording(dir: string): Promise<boolean> {
+  const source = join(dir, SCREEN_PARTIAL), saved = join(dir, SCREEN_RECORDING)
+  if (existsSync(saved) || !existsSync(source)) return false
+  try {
+    if (!(await lstat(source)).isFile()) return false
+    const { Input, FilePathSource, WEBM, EncodedPacketSink } = await import('mediabunny')
+    const input = new Input({ source: new FilePathSource(source), formats: [WEBM] })
+    try {
+      const video = await input.getPrimaryVideoTrack()
+      if (!video || !await new EncodedPacketSink(video).getFirstPacket()) return false
+    } finally { input.dispose() }
+    await link(source, saved)
+    await unlink(source).catch(() => {})
+    return true
+  } catch {
+    console.warn('Could not recover screen recording. The partial file was retained.')
+    return false
+  }
+}
 
 /** MediaRecorder writes a stream without a duration or seek index. Copy encoded packets into an indexed WebM. */
 export async function prepareScreenPlayback(dir: string): Promise<string> {
