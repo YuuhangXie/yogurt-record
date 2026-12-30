@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process'
 import { release } from 'node:os'
 import { promisify } from 'node:util'
+import { validSpeakerCount } from '../shared/transcriptEdits'
 import type { ScreenAudio } from '../shared/screenRecording'
 
-export type RecordingAudio = { microphone: boolean; system?: 'off' | `${number}:${number}` }
+export type RecordingAudio = { microphone: boolean; expectedSpeakerCount?: number; system?: 'off' | `${number}:${number}` }
 
 export function supportsAppAudio(platform: string = process.platform, version = release()) {
   return platform === 'win32' && Number(version.split('.')[2]) >= 20348
@@ -15,14 +16,16 @@ export async function screenAudio(source: string, choice: ScreenAudio, binary: s
   resolve = async (hwnd: string) => Number((await promisify(execFile)(binary, ['window-pid', hwnd], { timeout: 3000, windowsHide: true })).stdout)
 ): Promise<RecordingAudio | null> {
   if (typeof choice?.microphone !== 'boolean') return null
-  const microphone = choice.microphone
-  if (choice.mode === 'all') return { microphone }
+  const count = choice.expectedSpeakerCount ?? null
+  if (!validSpeakerCount(count)) return null
+  const options = { microphone: choice.microphone, ...(count ? { expectedSpeakerCount: count } : {}) }
+  if (choice.mode === 'all') return options
   if (platform !== 'win32') return null
-  if (choice.mode === 'off') return { microphone, system: 'off' }
+  if (choice.mode === 'off') return { ...options, system: 'off' }
   if (choice.mode !== 'app' || !supportsAppAudio(platform, version)) return null
   const hwnd = /^window:([1-9]\d{0,14}):\d+$/.exec(source)?.[1]
   if (!hwnd) return null
   const pid = await resolve(hwnd).catch(() => 0)
   if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) return null
-  return { microphone, system: `${Number(hwnd)}:${pid}` }
+  return { ...options, system: `${Number(hwnd)}:${pid}` }
 }

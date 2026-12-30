@@ -1,4 +1,8 @@
 {
+  "Connecting to live transcription…": "正在连接实时转写…",
+  "Live transcription is on. The transcript will be finalized after recording.": "正在实时转写，录制结束后会生成完整逐字稿。",
+  "Live transcription disconnected. Reconnecting while recording continues.": "实时转写已断开，正在重连。录制仍在继续。",
+  "Check the live model and API key. Recording continues without this preview.": "请检查实时模型和 API 密钥。该路实时预览已暂停，录制仍在继续。",
   "Audio and MP4 video": "音频和 MP4 视频",
   "Only the AAC audio track will be imported. Video stays in the original file.": "仅导入一条 AAC 音轨，视频画面保留在原文件中。",
   "Save Word document…": "导出 Word 文档…",

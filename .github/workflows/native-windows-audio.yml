@@ -100,6 +100,8 @@ jobs:
         env:
           YOGURT_AUDIO_LOOPBACK: process
         run: node smoke/smoke.mjs target/release/yogurt-audio.exe excluded
+      - name: Verify selected window captures only its own process tree
+        run: node smoke/smoke.mjs target/release/yogurt-audio.exe selected
       - name: Smoke test, devices present
         run: node smoke/smoke.mjs target/release/yogurt-audio.exe basic
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

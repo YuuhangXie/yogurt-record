@@ -9,7 +9,7 @@ const BUFFER_BYTES = 8 * RATE * 2
 export type RealtimeSentence = { text: string; startMs: number; endMs: number; final: boolean }
 
 export function openRealtime(model: ExternalModel, onSentence: (line: RealtimeSentence) => void,
-  connect = (url: URL, options: WebSocket.ClientOptions) => new WebSocket(url, options)) {
+  connect = (url: URL, options: WebSocket.ClientOptions) => new WebSocket(url, options), onReady?: () => void) {
   const url = new URL('/api-ws/v1/inference', model.endpoint)
   url.protocol = 'wss:'
   const socket = connect(url, { headers: { Authorization: `Bearer ${model.apiKey}` }, handshakeTimeout: 10_000, maxPayload: 1024 ** 2 })
@@ -51,6 +51,7 @@ export function openRealtime(model: ExternalModel, onSentence: (line: RealtimeSe
       case 'task-started':
         if (state !== 'connecting') break
         state = 'ready'
+        onReady?.()
         clearTimeout(timer)
         for (const pcm of pending) socket.send(pcm)
         pending.length = 0

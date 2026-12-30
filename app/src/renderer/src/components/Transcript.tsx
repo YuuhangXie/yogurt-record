@@ -443,7 +443,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   const noticeContent = notice && <TranscriptionNotice notice={notice} centered={empty} hasLines={timeline.length > 0} />
   const Surface = inline ? 'section' : 'aside'
 
-  const groupSettings = canEdit && <Popover.Root key={id}>
+  const groupSettings = (canEdit || (inline && recording)) && <Popover.Root key={id}>
     <Popover.Trigger className="ghost-btn workspace-icon" aria-label={t('Speaker groups')} title={t('Speaker groups')} data-testid="speaker-group-settings">
       <Users size={15} aria-hidden="true" />
     </Popover.Trigger>
