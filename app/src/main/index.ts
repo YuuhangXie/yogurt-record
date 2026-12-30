@@ -307,8 +307,8 @@ const speedFile = () => join(userDataDir(), 'speech-speed.json')
 const platform = platformOf(process.platform, process.env)
 const caps = capabilities(platform)
 setCalendarSupported(caps.calendar)
-// the call apps yogurt-system names on this computer (fake mode's helper speaks in a Mac's ids)
-useCallApps(isFake() ? 'darwin' : process.platform)
+// Fake readings default to Mac identifiers unless the test selects a platform.
+useCallApps(platformOf(isFake() ? 'darwin' : process.platform, process.env))
 /** Windows and Linux: the recorder lists the mics itself (yogurt-audio mic-devices) */
 const audioHelper = createHelperRunner(audioHelperPath)
 /** Windows: the recorder said the mic is blocked (Privacy & security), until a recording hears it again */

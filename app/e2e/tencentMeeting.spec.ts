@@ -3,15 +3,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 
-for (const [appName, room] of [
-  ['腾讯会议', { tencentRoom: true }],
-  ['飞书', { roomApps: [process.platform === 'win32' ? 'feishu.exe' : 'com.electron.lark'] }],
-] as const) test(`a muted ${appName} room offers recording choices and opens the window picker without starting`, { tag: '@windows' }, async () => {
+for (const [appName, os, room] of [
+  ['腾讯会议', process.platform, { tencentRoom: true }],
+  ['飞书', 'win32', { roomApps: ['feishu.exe'] }],
+  ['飞书', 'darwin', { roomApps: ['com.electron.lark'] }],
+] as const) test(`a muted ${appName} room on ${os} offers recording choices and opens the window picker without starting`, { tag: '@windows' }, async () => {
   test.skip(process.platform !== 'darwin' && process.platform !== 'win32', 'Tencent Meeting detection is on macOS and Windows')
   const profile = mkdtempSync(join(tmpdir(), 'yogurt-tencent-reminder-'))
   const app = await electron.launch({
     args: [join(import.meta.dirname, '../out/main/index.js')],
-    env: { ...process.env, YOGURT_USER_DATA: profile, YOGURT_FAKE: '1' },
+    env: { ...process.env, YOGURT_USER_DATA: profile, YOGURT_FAKE: '1', YOGURT_FAKE_PLATFORM: os },
   })
   try {
     const page = await app.firstWindow()
