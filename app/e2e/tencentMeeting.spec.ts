@@ -26,7 +26,7 @@ for (const [appName, os, room] of [
     await expect(prompt.getByTestId('prompt-take-notes')).toHaveText('仅录音')
     await prompt.getByRole('button', { name: '录屏并录音' }).click()
     const picker = page.getByTestId('screen-recording-picker')
-    await expect(picker.getByLabel('录制来源')).toHaveValue('window')
+    await expect(picker.getByRole('combobox', { name: '录制来源', exact: true })).toHaveValue('window')
     await expect(page.getByTestId('note-stop')).toHaveCount(0)
     await picker.getByRole('button', { name: '取消' }).click()
     await expect(picker).toHaveCount(0)
