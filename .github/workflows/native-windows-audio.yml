@@ -14,18 +14,23 @@ on:
       - app/native/yogurt-audio-win/**
       - .github/workflows/native-windows-audio.yml
   workflow_dispatch:
+    inputs:
+      endurance:
+        description: Record and decode a 90-minute call on VB-CABLE
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-windows-audio-${{ github.ref }}
+  group: native-windows-audio-${{ github.ref }}-${{ inputs.endurance || false }}
   cancel-in-progress: true
 
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: ${{ inputs.endurance && 130 || 40 }}
     defaults:
       run:
         shell: pwsh
@@ -104,6 +109,9 @@ jobs:
         run: node smoke/smoke.mjs target/release/yogurt-audio.exe selected
       - name: Smoke test, devices present
         run: node smoke/smoke.mjs target/release/yogurt-audio.exe basic
+      - name: Verify a 90-minute recording
+        if: inputs.endurance
+        run: node smoke/endurance.mjs target/release/yogurt-audio.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
