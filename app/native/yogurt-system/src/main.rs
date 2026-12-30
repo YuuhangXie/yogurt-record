@@ -56,7 +56,7 @@ fn main() {
             if args.len() != 3 {
                 fail("tencent-room LEAVE_LABELS MEETING_LABELS")
             }
-            out(json!({"inMeeting": wincalls::tencent_room(&args[1], &args[2])}))
+            out(wincalls::meeting_rooms(&args[1], &args[2]))
         }
         Some("browser-title") => {
             if args.len() < 2 {

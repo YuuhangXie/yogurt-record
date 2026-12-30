@@ -443,15 +443,31 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   const noticeContent = notice && <TranscriptionNotice notice={notice} centered={empty} hasLines={timeline.length > 0} />
   const Surface = inline ? 'section' : 'aside'
 
-  const groupSettings = (canEdit || (inline && recording)) && <Popover.Root key={id}>
+  const [groupsOpen, setGroupsOpen] = useState(false)
+  useEffect(() => { setGroupsOpen(false) }, [id])
+  const groupSettings = (canEdit || (inline && recording)) && <Popover.Root key={id} open={groupsOpen} onOpenChange={open => {
+    if (!open) player.current?.stopPreview()
+    setGroupsOpen(open)
+  }}>
     <Popover.Trigger className="ghost-btn workspace-icon" aria-label={t('Speaker groups')} title={t('Speaker groups')} data-testid="speaker-group-settings">
       <Users size={15} aria-hidden="true" />
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={12} positionMethod="fixed" className="transcript-edit-positioner">
         <Popover.Popup className="menu-entry transcript-edit-popup" aria-label={t('Speaker groups')}>
-          <SpeakerGroups key={expectedSpeakerCount} id={id} expected={expectedSpeakerCount}
-            lines={savedLines.flatMap(line => line.id ? [{ ...line, id: line.id }] : [])} />
+          <SpeakerGroups key={expectedSpeakerCount} allowRegroup={!!canEdit && !recording} id={id} expected={expectedSpeakerCount}
+            lines={savedLines.flatMap(line => line.id ? [{ ...line, id: line.id }] : [])}
+            listen={playable ? line => player.current?.playFrom(line.startMs, line.endMs) : undefined}
+            resolve={line => {
+              player.current?.stopPreview()
+              setGroupsOpen(false)
+              startReview(line)
+              requestAnimationFrame(() => {
+                const row = rowOf(key(line))
+                row?.scrollIntoView({ block: 'center' })
+                row?.querySelector<HTMLButtonElement>('.transcript-review-speaker')?.focus({ preventScroll: true })
+              })
+            }} />
         </Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>

@@ -3,13 +3,14 @@
 # 1. custom install folder and models folder, chosen on the pages; 2. a silent update over it (no pages, nothing moved);
 # 3. the installed app (fake mode, nothing downloaded) looks for its models in the chosen folder;
 # 4. a fresh install with the defaults; 5. models already there: the models page is skipped.
-import os, re, shutil, subprocess, sys, threading, time, winreg
+import hashlib, os, re, shutil, sqlite3, subprocess, sys, threading, time, winreg
 from pathlib import Path
 
 from PIL import ImageGrab
 from pywinauto import Desktop
 
 INSTALLER = Path(sys.argv[1]).resolve()
+PREVIOUS = Path(os.environ['YOGURT_PREVIOUS_INSTALLER']) if os.environ.get('YOGURT_PREVIOUS_INSTALLER') else None
 SHOTS = Path(sys.argv[2]).resolve()
 SHOTS.mkdir(parents=True, exist_ok=True)
 APP_DIR = Path(r'C:\YogurtTest\app')
@@ -144,7 +145,8 @@ def run_app_and_read_models_dir() -> str | None:
 def click_through(label: str, app_dir: Path | None, models_dir: Path | None, expect_models_page: bool = True) -> None:
     """Runs the installer with its pages; None keeps a page's default."""
     consent = ConsentWatch()
-    proc = subprocess.Popen([str(INSTALLER)])
+    installer = PREVIOUS if label == 'custom' and PREVIOUS else INSTALLER
+    proc = subprocess.Popen([str(installer)])
     win = wait('the installer window', lambda: (ws := setup_windows()) and ws[0], 120)
     first = wait_page(win, 'Choose Install Location', 60)
     check(f'{label}: the first page is the install folder (no "for all users" question, which needs an admin)',
@@ -192,6 +194,29 @@ def uninstall(app_dir: Path) -> None:
     shutil.rmtree(app_dir, ignore_errors=True)
 
 
+def app_digest() -> str:
+    with (APP_DIR / 'resources' / 'app.asar').open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def upgrade_fixture(seed: bool) -> None:
+    # Work only with the disposable profile on the Windows CI runner. Use the schema
+    # created by the previous release, then verify it after the new app has started.
+    db = sqlite3.connect((PROFILE / 'yogurt.db').as_uri() + '?mode=rw', uri=True)
+    try:
+        if seed:
+            db.execute("INSERT INTO meetings (id,title,started_at,ended_at,state) VALUES ('upgrade-check','Upgrade test',1000,6000,'done')")
+            line = db.execute("INSERT INTO segments (meeting_id,track,start_ms,end_ms,text,speaker) VALUES ('upgrade-check','them',100,5000,'校对后 API','小林')")
+            db.execute("INSERT INTO transcript_corrections VALUES (?,'original','校对后 API',1,'小林')", (line.lastrowid,))
+            db.commit()
+            (MODELS / 'upgrade-check.txt').write_text('preserve', encoding='ascii')
+        row = db.execute("SELECT s.text,s.speaker,c.replacement,c.speaker_set FROM segments s JOIN transcript_corrections c ON c.segment_id=s.id JOIN meetings m ON m.id=s.meeting_id WHERE m.id='upgrade-check'").fetchone()
+        check('upgrade: meeting and corrected transcript present', row == ('校对后 API', '小林', '校对后 API', 1))
+        check('upgrade: model content present', (MODELS / 'upgrade-check.txt').read_text(encoding='ascii') == 'preserve')
+    finally:
+        db.close()
+
+
 def main() -> int:
     data = INSTALLER.read_bytes()
     level = re.search(rb'requestedExecutionLevel\s+level="(\w+)"', data)
@@ -213,7 +238,12 @@ def main() -> int:
 
     # 2. a silent update over it, the way the app installs one (--updated /S)
     saved = (PROFILE / 'models-dir.txt').read_bytes()
-    (APP_DIR / 'Yogurt.exe').unlink()
+    if PREVIOUS:
+        check('previous app: uses custom models directory', Path(run_app_and_read_models_dir()) == MODELS)
+        upgrade_fixture(True)
+        previous_digest = app_digest()
+    else:
+        (APP_DIR / 'Yogurt.exe').unlink()
     seen: list[str] = []
     proc = subprocess.Popen([str(INSTALLER), '--updated', '/S'])
     while proc.poll() is None:
@@ -228,6 +258,10 @@ def main() -> int:
     # 3. the installed app looks for its models in the chosen folder
     found = run_app_and_read_models_dir()
     check('app: looks for its models in the chosen folder', found and Path(found) == MODELS, found)
+
+    if PREVIOUS:
+        check('update: replaced previous application', app_digest() != previous_digest)
+        upgrade_fixture(False)
 
     # 4. a fresh install with the defaults
     uninstall(APP_DIR)

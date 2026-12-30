@@ -15,17 +15,25 @@ afterEach(() => vi.unstubAllGlobals())
 const endpoint = 'https://workspace.example.com'
 const model = { endpoint, model: 'qwen-audio-3.1-asr-flash', apiKey: 'example-secret' }
 
-it('starts both tasks locally and restores the saved external choice without exposing its key', () => {
+it('starts all tasks locally and restores the saved external choice without exposing its key', () => {
   const dir = mkdtempSync(join(tmpdir(), 'yogurt-models-'))
   try {
     const file = join(dir, 'settings.json')
     const prefs = modelPreferences(file)
     expect(prefs.get()).toMatchObject({ transcription: { mode: 'local' }, summary: { mode: 'local' } })
     expect(prefs.external('transcription')).toBeUndefined()
+    expect(prefs.get().ask.mode).toBe('local')
+    expect(prefs.external('ask')).toBeUndefined()
     expect(transcriptionTimingSetting(loadSettings(file))).toBe('live')
     prefs.save('transcription', { ...model, mode: 'external' })
     const reopened = modelPreferences(file)
     expect(reopened.external('transcription')).toEqual(model)
+    reopened.save('ask', { mode: 'external', endpoint: 'http://localhost:8100/v1', model: 'local-chat' })
+    expect(reopened.external('ask')?.model).toBe('local-chat')
+    expect(reopened.external('ask')?.apiKey).toBeUndefined()
+    expect(reopened.external('summary')).toBeUndefined()
+    reopened.save('ask', { ...reopened.get().ask, mode: 'local' })
+    expect(reopened.external('ask')).toBeUndefined()
     expect(reopened.get()).toMatchObject({ transcription: { mode: 'external', hasKey: true }, summary: { mode: 'local', hasKey: false } })
     expect(JSON.stringify(reopened.get())).not.toContain(model.apiKey)
     expect(readFileSync(file, 'utf8')).not.toContain(model.apiKey)

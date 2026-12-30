@@ -34,6 +34,7 @@ export type MeetingCard = StoredMeetingCard & { paused?: true }
 
 /** What the window sees of the app: window.yogurt (the preload bridge, contextIsolation on) */
 export type YogurtApi = {
+  videoExport: import('./videoExport').VideoExportApi
   screenRecording: import('./screenRecording').ScreenRecordingApi
   reportRendererError(report: RendererError): void
   platform: NodeJS.Platform
@@ -150,6 +151,8 @@ export type YogurtApi = {
     edit(meetingId: string, edit: TranscriptEdit): Promise<TranscriptEditResult>
     canUndo(meetingId: string): Promise<boolean>
     undo(meetingId: string): Promise<TranscriptEditResult>
+    regroup(meetingId: string): Promise<import('./transcriptEdits').RegroupResult>
+    applyGroups(meetingId: string, token: number, ids: number[]): Promise<TranscriptEditResult>
     speakerCount(meetingId: string, count: number | null): Promise<boolean>
     /** each line as it is saved (a me line a couple of seconds after it was said); returns the way to stop listening */
     onSegment(cb: (s: Omit<Segment, 'id'>) => void): () => void

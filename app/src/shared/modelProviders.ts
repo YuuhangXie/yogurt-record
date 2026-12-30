@@ -1,4 +1,4 @@
-export type ModelTask = 'transcription' | 'summary'
+export type ModelTask = 'transcription' | 'summary' | 'ask'
 
 export type ProviderPreference = {
   mode: 'local' | 'external'
@@ -20,5 +20,6 @@ export const QWEN_FILE_MODEL = 'qwen-audio-3.1-asr-flash-filetrans'
 
 export const MODEL_DEFAULTS = {
   transcription: { endpoint: '', model: 'qwen-audio-3.1-asr-flash' },
+  ask: { endpoint: 'https://api.openai.com/v1', model: '' },
   summary: { endpoint: 'https://api.openai.com/v1', model: '' },
 } satisfies Record<ModelTask, { endpoint: string; model: string }>

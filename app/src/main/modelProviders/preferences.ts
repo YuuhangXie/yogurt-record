@@ -21,7 +21,7 @@ function normalize(input: ProviderInput, task: ModelTask) {
   let url: URL
   try { url = new URL(endpoint) } catch { throw new ProviderError('invalid') }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(task === 'summary' && local && url.protocol === 'http:'))) throw new ProviderError('invalid')
+  if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(task !== 'transcription' && local && url.protocol === 'http:'))) throw new ProviderError('invalid')
   return { endpoint: url.href.replace(/\/+$/, ''), model, ...(liveModel && { liveModel }), ...(fileModel && { fileModel }) }
 }
 
@@ -48,7 +48,7 @@ export function modelPreferences(file: string) {
     return { ...checked, apiKey }
   }
   return {
-    get: (): ProviderPreferences => ({ transcription: get('transcription'), summary: get('summary') }),
+    get: (): ProviderPreferences => ({ transcription: get('transcription'), summary: get('summary'), ask: get('ask') }),
     external: (task: ModelTask): ExternalModel | undefined => stored(task)?.mode === 'external' ? model(task) : undefined,
     candidate: model,
     save(task: ModelTask, input: ProviderInput) {

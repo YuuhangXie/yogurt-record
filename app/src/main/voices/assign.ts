@@ -51,7 +51,7 @@ export function voiceOfLines(lines: NamedLine[], turns: VoiceTurn[]): Map<number
 
 /** The names to give the lines that have none: [{ id, speaker }] */
 export function nameVoices(lines: NamedLine[], turns: VoiceTurn[], voices: number, o: { /** a line with no name yet (the mic's lines in a room: as recorded) */ open?: (speaker: string | null) => boolean
-  /** a meeting told apart before: only lines with no name get one, the one most of their voice's named lines have. No new numbers, nothing renamed */ fill?: boolean } = {}): Array<{ id: number; speaker: string }> {
+  /** a meeting told apart before: only lines with no name get one, the one most of their voice's named lines have. No new numbers, nothing renamed */ fill?: boolean; maxSpeakers?: number | null } = {}): Array<{ id: number; speaker: string }> {
   const blank = o.open ?? unnamed
   const voiceOf = voiceOfLines(lines, turns)
   const open = lines.filter(l => blank(l.speaker) && voiceOf.get(l.id) != null)
@@ -70,7 +70,18 @@ export function nameVoices(lines: NamedLine[], turns: VoiceTurn[], voices: numbe
   for (const [v, m] of said) { const name = o.fill ? [...m].sort((a, b) => b[1] - a[1])[0][0] : carried(m); if (name) nameOf.set(v, name) }
 
   const heard = [...new Set(open.map(l => voiceOf.get(l.id)!))]
-  const left = heard.filter(v => !nameOf.has(v))
+  let left = heard.filter(v => !nameOf.has(v))
+  // The requested head count is an upper bound. Existing names always win.
+  // Retain the voices with the longest evidence before short stray clusters.
+  if (o.maxSpeakers != null) {
+    const known = new Set(lines.filter(l => !blank(l.speaker)).map(l => l.speaker))
+    const room = Math.max(0, o.maxSpeakers - known.size)
+    if (left.length > room) {
+      const duration = new Map<number, number>()
+      for (const t of turns) duration.set(t.voice, (duration.get(t.voice) ?? 0) + t.endMs - t.startMs)
+      left = left.sort((a, b) => (duration.get(b) ?? 0) - (duration.get(a) ?? 0)).slice(0, room)
+    }
+  }
   // one voice, nothing to carry over: telling it apart from no one adds nothing
   if (voices <= 1 && (o.fill || nameOf.size === 0)) return []
   // after the numbers that stand (a meeting recorded on); numbers being given again don't count

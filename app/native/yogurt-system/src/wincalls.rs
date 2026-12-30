@@ -123,42 +123,63 @@ fn node(el: &IUIAutomationElement, depth: usize, budget: &mut i32) -> Value {
     Value::Object(n)
 }
 
-/// The Tencent toolbar is present in the room, even if the user joined muted.
-pub fn tencent_room(leave: &str, in_call: &str) -> Option<bool> {
-    let procs = crate::win::processes();
-    let is_tencent = |pid| {
-        procs.get(&pid).is_some_and(|p| {
-            matches!(parse::exe_id(&p.exe).as_str(), "wemeetapp.exe" | "tencentmeeting.exe")
-        })
-    };
-    let windows: Vec<u64> = crate::win::top_windows()
-        .into_iter()
-        .filter_map(|(hwnd, pid, _)| is_tencent(pid).then_some(hwnd))
-        .collect();
-    if windows.is_empty() {
-        return Some(false);
+// The helper returns only recognized executable IDs, never a title or UI content.
+// Keep Tencent's tri-state reading independent of other apps' unreadable windows.
+fn room_owner(exe: &str) -> Option<&'static str> {
+    match exe {
+        "wemeetapp.exe" | "tencentmeeting.exe" => Some("wemeetapp.exe"),
+        "feishu.exe" => Some("feishu.exe"),
+        "lark.exe" => Some("lark.exe"),
+        "dingtalk.exe" => Some("dingtalk.exe"),
+        "wxwork.exe" => Some("wxwork.exe"),
+        _ => None,
     }
-    let uia = Uia::new().ok()?;
+}
+
+pub fn meeting_rooms(leave: &str, in_call: &str) -> Value {
+    let procs = crate::win::processes();
+    let mut windows: Vec<_> = crate::win::top_windows()
+        .into_iter()
+        .filter_map(|(hwnd, pid, _)| {
+            let app = room_owner(&parse::exe_id(&procs.get(&pid)?.exe))?;
+            Some((hwnd, app))
+        })
+        .collect();
+    const TENCENT: &str = "wemeetapp.exe";
+    windows.sort_by_key(|(_, app)| *app != TENCENT);
+    let mut tencent = Some(false);
+    let mut active = Vec::new();
+    let mut uia = None;
     let leave: Vec<&str> = leave.split('|').collect();
     let in_call: Vec<&str> = in_call.split('|').collect();
-    let mut unreadable = false;
-    for hwnd in windows.into_iter().take(MAX_WINDOWS) {
-        if crate::win::out_of_sight(hwnd) {
-            unreadable = true;
+    for (hwnd, app) in windows.into_iter().take(MAX_WINDOWS * 2) {
+        if (app == TENCENT && tencent == Some(true)) || active.contains(&app) {
             continue;
         }
-        let Some(tree) = uia.tree(hwnd) else {
-            unreadable = true;
+        let tree = if crate::win::out_of_sight(hwnd) {
+            None
+        } else {
+            uia.get_or_insert_with(|| Uia::new().ok()).as_ref().and_then(|u| u.tree(hwnd))
+        };
+        let Some(tree) = tree else {
+            if app == TENCENT {
+                tencent = None;
+            }
             continue;
         };
         let mut found = (false, false);
         meeting_controls(&tree, &leave, &in_call, &mut found);
         if found.0 && found.1 {
-            return Some(true);
+            if app == TENCENT {
+                tencent = Some(true);
+            } else {
+                active.push(app);
+            }
+        } else if app == TENCENT && found.1 {
+            tencent = None;
         }
-        unreadable |= found.1;
     }
-    if unreadable { None } else { Some(false) }
+    json!({"inMeeting": tencent, "roomApps": active})
 }
 
 fn meeting_controls(tree: &Value, leave: &[&str], in_call: &[&str], found: &mut (bool, bool)) {
@@ -185,6 +206,15 @@ fn meeting_controls(tree: &Value, leave: &[&str], in_call: &[&str], found: &mut 
 #[cfg(test)]
 mod tencent_tests {
     use super::*;
+
+    #[test]
+    fn only_recognizes_supported_meeting_apps() {
+        for app in ["feishu.exe", "lark.exe", "dingtalk.exe", "wxwork.exe"] {
+            assert_eq!(room_owner(app), Some(app));
+        }
+        assert_eq!(room_owner("tencentmeeting.exe"), Some("wemeetapp.exe"));
+        assert_eq!(room_owner("fake-feishu.exe"), None);
+    }
 
     #[test]
     fn requires_an_in_call_toolbar_in_the_same_window() {

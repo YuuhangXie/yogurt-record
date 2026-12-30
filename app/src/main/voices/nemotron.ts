@@ -49,7 +49,9 @@ export const nemotronProcess = (binary: string): TellApart => async (request, si
   try {
     const audio = request.file.endsWith('.wav') ? request.file : join(temp, 'audio.wav')
     if (audio !== request.file) await toPcm(request.file, audio, request.helper, signal)
-    const { stdout } = await promisify(execFile)(binary, ['diarize', audio, '--model', request.embedding, '--device', 'cpu', '--preset', 'v3-streaming', '--format', 'json'], { signal, windowsHide: true, maxBuffer: 16 * 1024 * 1024 })
+    // A manual preview can surface short replies. Keep the automatic pass conservative.
+    const shortReplies = request.review ? ['--onset', '0.45', '--offset', '0.35', '--min-duration-on', '0.15'] : []
+    const { stdout } = await promisify(execFile)(binary, ['diarize', audio, '--model', request.embedding, '--device', 'cpu', '--preset', 'v3-streaming', ...shortReplies, '--format', 'json'], { signal, windowsHide: true, maxBuffer: 16 * 1024 * 1024 })
     return decodeNemotron(stdout)
   } finally { await rm(temp, { force: true, recursive: true }) }
 }

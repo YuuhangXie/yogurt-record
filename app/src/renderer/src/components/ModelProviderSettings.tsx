@@ -36,7 +36,7 @@ function ProviderEditor({ task, saved, onSaved }: { task: ModelTask; saved: Prov
       setFeedback({ text: t('Model settings could not be saved or tested.'), ok: false })
     } finally { setRunning(null) }
   }
-  const taskLabel = task === 'transcription' ? t('Transcription model') : t('Summary model')
+  const taskLabel = task === 'transcription' ? t('Transcription model') : task === 'ask' ? t('Ask model') : t('Summary model')
   const sameEndpoint = input.endpoint.trim().replace(/\/+$/, '') === saved.endpoint
   return <form className="settings-group provider-settings" data-testid={`model-provider-${task}`} onSubmit={event => { event.preventDefault(); void apply(false) }}>
     <div className="settings-row">
@@ -50,7 +50,7 @@ function ProviderEditor({ task, saved, onSaved }: { task: ModelTask; saved: Prov
       </select>
     </div>
     {input.mode === 'external' && <div className="provider-fields">
-      <p className="settings-description">{task === 'transcription' ? t('Audio is sent to your Qwen endpoint when the selected transcription mode runs.') : t('Transcript and notes are sent to your OpenAI-compatible endpoint when generating a summary.')}</p>
+      <p className="settings-description">{task === 'transcription' ? t('Audio is sent to your Qwen endpoint when the selected transcription mode runs.') : task === 'ask' ? t('When you ask a question, your question, recent conversation and matching meeting content are sent to this endpoint. Search stays local.') : t('Transcript and notes are sent to your OpenAI-compatible endpoint when generating a summary.')}</p>
       {task === 'transcription' && <p className="settings-description">{t('Test connection uses a short public audio sample.')}</p>}
       <label className="settings-label">{t('API endpoint')}
         <input className="settings-name-field" type="url" required maxLength={500} value={input.endpoint} onChange={event => update({ endpoint: event.target.value })} placeholder={task === 'transcription' ? 'https://workspace.cn-beijing.maas.aliyuncs.com' : MODEL_DEFAULTS.summary.endpoint} spellCheck={false} autoCapitalize="off" disabled={!!running} />
@@ -106,6 +106,7 @@ export function ModelProviderSettings({ onMode }: { onMode: (external: boolean, 
         onMode(value.transcription.mode === 'external', !!value.transcription.liveModel)
       }} />
       <ProviderEditor task="summary" saved={prefs.summary} onSaved={setPrefs} />
+      <ProviderEditor task="ask" saved={prefs.ask} onSaved={setPrefs} />
     </>}
   </section>
 }

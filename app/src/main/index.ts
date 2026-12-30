@@ -100,6 +100,7 @@ import { createIndexer } from './library/indexer'
 import { betaOn } from '../shared/beta'
 import { agentEnabled } from './library/agent'
 import { hookConversations } from './library/conversations'
+import { hookVideoExport } from './videoExport'
 import { hookShare } from './share'
 import { hookBackup } from './backupIpc'
 import { hookAutoExport } from './autoExportIpc'
@@ -118,7 +119,7 @@ import { SCREEN_RECORDING, SCREEN_PARTIAL } from '../shared/screenRecording'
 import { recoverScreenRecording } from './screenPlayback'
 import type { RecordingAudio } from './screenAudio'
 import { hookScreenRecording } from './screenRecording'
-import { readTencentRoom, TENCENT_MEETING } from './tencentMeeting'
+import { isOfficeCall, meetingLabel, readMeetingRooms, TENCENT_MEETING } from './tencentMeeting'
 import { screenText } from './screenText'
 import { helperDecode, wavDecode } from './asr/backfill'
 import { cancelUpdateRestart, finishQuit, hookUpdates, updateBuild, updatesOn } from './updates'
@@ -306,8 +307,8 @@ const speedFile = () => join(userDataDir(), 'speech-speed.json')
 const platform = platformOf(process.platform, process.env)
 const caps = capabilities(platform)
 setCalendarSupported(caps.calendar)
-// the call apps yogurt-system names on this computer (fake mode's helper speaks in a Mac's ids)
-useCallApps(isFake() ? 'darwin' : process.platform)
+// Fake readings default to Mac identifiers unless the test selects a platform.
+useCallApps(platformOf(isFake() ? 'darwin' : process.platform, process.env))
 /** Windows and Linux: the recorder lists the mics itself (yogurt-audio mic-devices) */
 const audioHelper = createHelperRunner(audioHelperPath)
 /** Windows: the recorder said the mic is blocked (Privacy & security), until a recording hears it again */
@@ -421,17 +422,17 @@ function startDetection() {
   if (isFake()) setHelper(fakeHelper)
   // Start the native watcher on the first authorized read, including after a quiet launch or re-enabling detection.
   let micWatch: ReturnType<typeof createMicWatch> | undefined
-  const tencentHelper = !isFake() && (process.platform === 'darwin' || process.platform === 'win32')
+  const roomHelper = !isFake() && (process.platform === 'darwin' || process.platform === 'win32')
     ? createHelperRunner(helperPath, 2500) : undefined
   const makeSignals = () => createSignals({ helper: runHelper, events: readCalendar,
-    tencentRoom: tencentHelper ? () => readTencentRoom(tencentHelper.run) : undefined,
+    rooms: roomHelper ? () => readMeetingRooms(roomHelper.run) : undefined,
     micApps: process.platform === 'darwin' && !isFake() ? () => {
       micWatch ??= createMicWatch({ start: spawnMicWatch(helperPath), poll: () => runHelper(['mic-apps']), recording: () => !!activeMeeting() })
       return micWatch.read()
     } : undefined,
   })
   let signals = makeSignals()
-  app.on('will-quit', () => { micWatch?.stop(); tencentHelper?.killAll() })
+  app.on('will-quit', () => { micWatch?.stop(); roomHelper?.killAll() })
   refreshCalendarConsumers = () => signals.invalidateCalendar()
   let lastReading: { micApps: MicApp[]; runningApps?: string[] } | undefined
   // yogurt-system (Windows, Linux) reads no single process yet; the Mac helper does
@@ -461,9 +462,9 @@ function startDetection() {
   const prompts = createPrompts({
     windowVisible: () => !!win && win.isVisible() && !win.isMinimized(),
     takeNotes: (p) => {
-      if (p.app === TENCENT_MEETING) watcher.dismiss(p.key)
+      if (p.app === TENCENT_MEETING || isOfficeCall(p.app)) watcher.dismiss(p.key)
       return begin({
-        title: p.title || (p.app === TENCENT_MEETING ? t('Tencent Meeting') : t('{app} call', { app: p.app ?? '' }).trim()),
+        title: p.title || (p.app === TENCENT_MEETING ? t('Tencent Meeting') : t('{app} call', { app: meetingLabel(p.app) ?? '' }).trim()),
         event: p.event, app: p.app,
       })
     },
@@ -480,7 +481,7 @@ function startDetection() {
     watcher.setDetectionEnabled(on)
     if (on) return
     micWatch?.stop()
-    tencentHelper?.killAll()
+    roomHelper?.killAll()
     micWatch = undefined
     signals = makeSignals()
     lastReading = undefined
@@ -748,6 +749,7 @@ app.whenReady().then(() => {
   const store = openStore(join(userDataDir(), 'yogurt.db'))
   const meetingDir = (id: string) => join(userDataDir(), 'meetings', id)
   const video = hookScreenRecording({
+    mic: () => loadSettings(settingsFile).mic ?? null,
     window: () => win, dir: meetingDir, known: id => !!store.meeting(id), recording: () => !!activeMeeting(),
     openWindow: showMain,
     start: async (folderId, audio) => {
@@ -771,7 +773,7 @@ app.whenReady().then(() => {
   const providerPreferences = hookModelProviders(settingsFile, () => win, () => {
     queue.modelArrived(); savedTranscriptions.resume(); win?.webContents.send('meetings:changed')
   })
-  const usesExternal = (task: 'transcription' | 'summary') => providerPreferences.get()[task].mode === 'external'
+  const usesExternal = (task: 'transcription' | 'summary' | 'ask') => providerPreferences.get()[task].mode === 'external'
   const refreshSavedTranscript = (id: string) => {
     win?.webContents.send('transcript:speakers', id)
     sendWidgetTranscript('transcript:speakers', id)
@@ -898,6 +900,18 @@ app.whenReady().then(() => {
     if (event.sender !== win?.webContents || event.senderFrame !== event.sender.mainFrame || !isId(id) || stopSavePending(id)) return 'unavailable'
     return applyTranscriptEdit(id, () => store.undoTranscriptEdit(id))
   })
+  ipcMain.handle('transcript:regroup', (event, id: unknown) => {
+    if (event.sender !== win?.webContents || event.senderFrame !== event.sender.mainFrame || !isId(id)) return 'failed'
+    const m = store.meeting(id)
+    if (!m || m.trashedAt != null || m.state === 'recording' || activeMeeting() || stopSavePending(id) || transcriptionBusy(m.transcriptionState)) return 'busy'
+    return voices.preview(id, m.expectedSpeakerCount ?? null, store.protectedSpeakers(id))
+  })
+  ipcMain.handle('transcript:apply-groups', (event, id: unknown, token: unknown, ids: unknown): TranscriptEditResult => {
+    if (event.sender !== win?.webContents || event.senderFrame !== event.sender.mainFrame || !isId(id) || stopSavePending(id)
+        || typeof token !== 'number' || !Array.isArray(ids) || !ids.every(Number.isSafeInteger)) return 'unavailable'
+    const changes = voices.take(id, token, ids)
+    return changes ? applyTranscriptEdit(id, () => store.applyGrouping(id, changes)) : 'conflict'
+  })
   ipcMain.handle('transcript:speaker-count', (event, id: unknown, count: unknown) => {
     if (event.sender !== win?.webContents || !isId(id) || !validSpeakerCount(count)) return false
     const meeting = store.meeting(id)
@@ -942,7 +956,7 @@ app.whenReady().then(() => {
   // first run: the notes model lands after recording already works; jobs wait in the queue for it
   // the embedding model (meaning search across meetings) runs in the same worker and is let go with the notes model
   const embedder = createEmbedder({ engine, modelPath: () => setup.installed()?.embed, id: bundledCatalog.embedding.id, dims: bundledCatalog.embedding.dims })
-  const queue = createQueue({ recording: () => !!activeMeeting(), smallMac, idleMs: memory.idleMs, backlogMs: transcriptionBacklogMs, onIdle: async () => { await Promise.all([model.unload().catch(e => console.error('letting the notes model go failed', e)), embedder.unload()]) }, modelReady: kind => (kind === 'enhance' && usesExternal('summary')) || !!setup.notesPath() })
+  const queue = createQueue({ recording: () => !!activeMeeting(), smallMac, idleMs: memory.idleMs, backlogMs: transcriptionBacklogMs, onIdle: async () => { await Promise.all([model.unload().catch(e => console.error('letting the notes model go failed', e)), embedder.unload()]) }, modelReady: kind => (kind === 'enhance' && usesExternal('summary')) || (kind === 'chat' && usesExternal('ask')) || !!setup.notesPath() })
   // set once the voice model exists, further down
   const nemotron = nemotronBinary()
   const voiceCatalog = nemotron ? { ...bundledCatalog, voices: nemotronModel } : bundledCatalog
@@ -1196,6 +1210,15 @@ app.whenReady().then(() => {
   }
   // Both Ask surfaces share saved conversations and the same recording-first model queue.
   const conversations = hookConversations({
+    externalAsk: () => {
+      const selected = providerPreferences.get().ask
+      if (selected.mode !== 'external') return
+      return { llm: async (signal?: AbortSignal) => {
+        const provider = providerPreferences.external('ask')
+        if (!provider || provider.model !== selected.model || provider.endpoint !== selected.endpoint) throw new Error('Ask provider changed')
+        return externalSummary(provider, signal)
+      } }
+    },
     betaEnabled: () => betaOn(loadSettings(settingsFile), 'askAgent'),
     locale: () => app.getSystemLocale(),
     agentEnabled: () => agentEnabled(true, bundledCatalog.models.find(m => m.builds.some(b => basename(setup.notesPath() ?? '') === b.url.split('/').pop()))?.id),
@@ -1204,7 +1227,7 @@ app.whenReady().then(() => {
       win?.webContents.send('conversations:changed', v)
       if (v.chips.length === 1 && v.chips[0].kind === 'meeting') win?.webContents.send('chat:changed', { ...v, meetingId: v.chips[0].id })
     }, sendList: (l) => win?.webContents.send('conversations:list', l),
-    waitsForMeeting, waitsForModel: () => !setup.notesPath(),
+    waitsForMeeting, waitsForModel: () => !usesExternal('ask') && !setup.notesPath(),
     // a meeting read in ahead during a recording only where reading ahead is allowed (32 GB and up; the fake Mac is big)
     warmAllowed: () => !activeMeeting() || (isFake() ? !smallMac : readAheadAllowed(os.totalmem())),
   })
@@ -1271,6 +1294,14 @@ app.whenReady().then(() => {
   })
   // the mic picker under the note's bar: the mics, the chosen one, and switching while recording
   hookMics({ helper: micListHelper(process.platform) === 'system' || isFake() ? runHelper : audioHelper.run, settingsFile, send: (channel, payload) => win?.webContents.send(channel, payload) })
+  hookVideoExport({
+    window: () => win, dir: meetingDir, screen: video.playback, exts: audioKinds,
+    ready: async id => { await rejoined; await recordingSettled(id) },
+    meeting: id => {
+      const m = store.meeting(id)
+      return m && m.state !== 'recording' && m.trashedAt == null ? m : undefined
+    },
+  })
   hookShare({ store, window: () => win, includeRecordingCredit: () => includesRecordingCredit(loadSettings(settingsFile)) })
   const foldersChanged = () => { win?.webContents.send('folders:changed'); folderSuggestions.refresh() }
   hookFolders({ store, changed: foldersChanged })

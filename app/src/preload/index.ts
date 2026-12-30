@@ -121,6 +121,8 @@ const api: YogurtApi = {
     edit: (id, edit) => ipcRenderer.invoke('transcript:edit', id, edit),
     canUndo: id => ipcRenderer.invoke('transcript:can-undo', id),
     undo: id => ipcRenderer.invoke('transcript:undo', id),
+    regroup: id => ipcRenderer.invoke('transcript:regroup', id),
+    applyGroups: (id, token, ids) => ipcRenderer.invoke('transcript:apply-groups', id, token, ids),
     speakerCount: (id, count) => ipcRenderer.invoke('transcript:speaker-count', id, count),
     onSegment: (cb) => {
       const on = (_e: unknown, seg: Parameters<typeof cb>[0]) => cb(seg)
@@ -139,7 +141,20 @@ const api: YogurtApi = {
       return () => { ipcRenderer.removeListener('transcript:partial', on) }
     },
   },
+  videoExport: {
+    start: (id, tracks) => ipcRenderer.invoke('video-export:start', id, tracks),
+    read: (token, track, offset, size) => ipcRenderer.invoke('video-export:read', token, track, offset, size),
+    write: (token, offset, data) => ipcRenderer.invoke('video-export:write', token, offset, data),
+    finish: (token, save) => ipcRenderer.invoke('video-export:finish', token, save),
+  },
   screenRecording: {
+    soundTest: (id, audio) => ipcRenderer.invoke('screen-recording:test', id, audio),
+    stopTest: () => ipcRenderer.send('screen-recording:stop-test'),
+    testLevel: cb => {
+      const receive = (_event: unknown, level: { me: number; them: number }) => cb(level)
+      ipcRenderer.on('screen-recording:test-level', receive)
+      return () => ipcRenderer.off('screen-recording:test-level', receive)
+    },
     takeOpenRequest: () => ipcRenderer.invoke('screen-recording:take-open'),
     onOpenRequest: cb => {
       const receive = () => cb()

@@ -1,5 +1,6 @@
 import type { CalEvent, Helper } from './calendar'
 import { callAppId, tabTitleApp, type MicApp } from './detect'
+import type { Rooms } from './tencentMeeting'
 
 const MIN = 60_000
 /**
@@ -11,14 +12,14 @@ const ownerOf = (bundleId: string, app: unknown): string =>
 const TITLE_TTL = 10_000
 
 /** What the Mac says right now: which apps use the mic, and the calendar around now. */
-export type Reading = { micApps: MicApp[]; events: CalEvent[]; runningApps?: string[]; tencentRoom?: boolean }
+export type Reading = Rooms & { micApps: MicApp[]; events: CalEvent[]; runningApps?: string[] }
 
 /**
  * Gathers the signals. The mic comes from micApps (the Mac's long-lived mic watch, #143), else a helper each time;
  * the calendar at most once a minute,
  * since it only matters near a start time. Failed owner checks skip the observation.
  */
-export function createSignals(d: { helper: Helper; micApps?: () => Promise<unknown>; tencentRoom?: () => Promise<boolean | undefined>; events: (from: number, to: number) => Promise<CalEvent[]>; eventsTtlMs?: number }) {
+export function createSignals(d: { helper: Helper; micApps?: () => Promise<unknown>; rooms?: () => Promise<Rooms>; events: (from: number, to: number) => Promise<CalEvent[]>; eventsTtlMs?: number }) {
   let cache: { at: number; events: CalEvent[] } | undefined
   let override: Reading | undefined
   let revision = 0
@@ -29,7 +30,7 @@ export function createSignals(d: { helper: Helper; micApps?: () => Promise<unkno
     override(r: Reading | undefined) { override = r },
     async read(now: number): Promise<Reading> {
       if (override) return override
-      const tencentRoom = d.tencentRoom?.()
+      const rooms = d.rooms?.()
       let micApps: MicApp[] = []
       try {
         const raw = d.micApps ? await d.micApps() : await d.helper(['mic-apps'])
@@ -50,7 +51,7 @@ export function createSignals(d: { helper: Helper; micApps?: () => Promise<unkno
         if (!Array.isArray(result)) throw new Error('Could not read running call apps')
         runningApps = result.filter((id): id is string => typeof id === 'string' && owners.includes(id))
       }
-      // the front tab's name, only for a browser that is on the mic, and not more than every 10 s
+      // the front tab's name, only for browsers and collaboration apps on the mic, and not more than every 10 s
       for (const m of micApps) {
         const app = tabTitleApp(m.bundleId)
         if (!app) continue
@@ -68,7 +69,7 @@ export function createSignals(d: { helper: Helper; micApps?: () => Promise<unkno
         const events = await d.events(now - 60 * MIN, now + 30 * MIN).catch(() => [])
         if (started === revision) cache = { at: now, events }
       }
-      return { micApps, events: cache?.events ?? [], runningApps, tencentRoom: await tencentRoom }
+      return { micApps, events: cache?.events ?? [], runningApps, ...await rooms }
     },
   }
 }

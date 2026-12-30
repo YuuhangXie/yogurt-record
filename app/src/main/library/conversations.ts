@@ -35,6 +35,8 @@ export const titleOf = (q: string) => {
 type Deps = {
   store: Pick<Store, 'meeting' | 'notes' | 'segments' | 'segmentHits' | 'speakerOrder' | 'search' | 'folders' | 'folderMeetingIds'>; library: Library; indexer: Pick<Indexer, 'ensure' | 'vectors'>; embedder: Pick<Embedder, 'query' | 'ready'>
   queue: Pick<Queue, 'enqueue'>; model: Pick<NotesModel, 'llm'> & Partial<Pick<NotesModel, 'needsLoad'>>
+  /** Only explicit questions may use a remote model. Warming is always local. */
+  externalAsk?: () => Deps['model'] | undefined
   send: (v: ConversationView) => void
   sendList: (l: ConversationSummary[]) => void
   /** a small Mac is recording: answers wait for the meeting to end */
@@ -127,7 +129,9 @@ export function hookConversations(p: Deps) {
     if (!conversation.title) p.library.renameConversation(cid, titleOf(question))
     const scope = p.library.scope(chips) ?? o.scope
     const beta = previous?.status === 'waiting' ? previous.askBeta === true : p.betaEnabled?.() === true
-    const agent = beta && p.agentEnabled?.() === true
+    const external = p.externalAsk?.()
+    const answerModel = external ?? p.model
+    const agent = !external && beta && p.agentEnabled?.() === true
     const single = agent ? undefined : singleOf(chips)
     const all = turns(cid)
     // asking again after a failure replaces the failed turn
@@ -163,7 +167,7 @@ export function hookConversations(p: Deps) {
       }))
     }
     const job = single ? (async () => {
-      for await (const text of askMeeting(p, single, question, history, {
+      for await (const text of askMeeting({ ...p, model: answerModel }, single, question, history, {
         signal: ac.signal,
         onStart: () => { p.library.startTurn(turn.id); turn.status = 'answering'; turn.startedAt = now(); later() },
         onStep: (step) => { turn.step = step; later() },
@@ -177,8 +181,8 @@ export function hookConversations(p: Deps) {
       turn.status = 'answering'; turn.startedAt = now(); turn.step = { kind: 'searching' }; later()
       try {
         if (agent) {
-          if (p.model.needsLoad?.()) { turn.step = { kind: 'loading' }; later() }
-          const llm = await p.model.llm(signal)
+          if (answerModel.needsLoad?.()) { turn.step = { kind: 'loading' }; later() }
+          const llm = await answerModel.llm(signal)
           if (!llm.agent) throw new Error('Agent model unavailable')
           turn.steps = []; turn.step = { kind: 'thinking' }
           agentStarted = turn.startedAt
@@ -202,8 +206,8 @@ export function hookConversations(p: Deps) {
           completed = t('I couldn’t find a matching passage. Try a specific keyword or select a meeting to search.')
           return
         }
-        if (p.model.needsLoad?.()) { turn.step = { kind: 'loading' }; later() }
-        const llm = await p.model.llm(signal)
+        if (answerModel.needsLoad?.()) { turn.step = { kind: 'loading' }; later() }
+        const llm = await answerModel.llm(signal)
         // the names of every meeting found, spelled right
         const words = got.items.map((i) => p.store.meeting(i.meetingId)).filter((m) => !!m).map((m) => meetingWords(m))
         // the person's jargon too, found meetings or none
@@ -277,7 +281,11 @@ export function hookConversations(p: Deps) {
   }
 
   const recover = () => {
-    for (const turn of p.library.waitingTurns()) if (!running.has(turn.conversationId)) void ask(turn.conversationId, turn.question, {}, turn.id).done
+    for (const turn of p.library.waitingTurns()) if (!running.has(turn.conversationId)) {
+      // A question left waiting for a local download must never switch to a cloud endpoint on restart.
+      if (p.externalAsk?.()) p.library.setTurn(turn.id, '', true, [])
+      else void ask(turn.conversationId, turn.question, {}, turn.id).done
+    }
   }
   const api = {
     list,
@@ -304,6 +312,7 @@ export function hookConversations(p: Deps) {
      * once per meeting in WARM_AGAIN_MS (repeated opens); a meeting already read costs only a check (preload skips it).
      */
     warm(id: string) {
+      if (p.externalAsk?.()) return
       const c = p.library.conversation(id)
       if (p.betaEnabled?.() && p.agentEnabled?.()) return
       if (!c || p.waitsForModel() || p.waitsForMeeting() || p.warmAllowed?.() === false) return

@@ -61,6 +61,13 @@ describe('parseEvents', () => {
 })
 
 describe('meetingLink', () => {
+  it('recognizes meeting invitations without treating a company chat or doc as a call', () => {
+    for (const host of ['meeting.tencent.com', 'vc.feishu.cn', 'vc.larksuite.com', 'meeting.dingtalk.com', 'meeting.work.weixin.qq.com']) {
+      expect(meetingLink(`会议 https://${host}/j/123`)).toBe(`https://${host}/j/123`)
+      expect(meetingLink(`https://${host}.example.com/j/123`)).toBeNull()
+    }
+    expect(meetingLink('https://docs.feishu.cn/abc')).toBeNull()
+  })
   it('finds a call link in text and ignores other links', () => {
     expect(meetingLink('Join: https://meet.google.com/abc-defg-hij thanks')).toBe('https://meet.google.com/abc-defg-hij')
     expect(meetingLink('Notes at https://docs.example.com/x')).toBeNull()

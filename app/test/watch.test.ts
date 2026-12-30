@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { callAppId, callAppName } from '../src/main/detect'
+import { callAppId, callAppName, useCallApps } from '../src/main/detect'
 import { Watcher } from '../src/main/watch'
 import type { Reading } from '../src/main/detectSignals'
 import type { Meeting } from '../src/main/store'
@@ -37,6 +37,26 @@ beforeEach(() => {
 })
 
 describe('start cards', () => {
+  it('does not auto-stop a muted office call when its toolbar disappears', async () => {
+    useCallApps('win32')
+    try {
+      const watcher = autoWatcher()
+      reading = { events: [], micApps: [], roomApps: ['wxwork.exe'] }
+      await watcher.tick()
+      await watcher.tick()
+      expect(log).toEqual(['offer:app:wxwork.exe'])
+      active = meeting({ app: 'WeCom' })
+      await watcher.tick()
+      silent = 2 * MIN
+      clock += 2 * MIN
+      await watcher.tick()
+      expect(log).toEqual(['offer:app:wxwork.exe'])
+      reading.roomApps = []
+      clock += 2 * MIN
+      await watcher.tick()
+      expect(log).toEqual(['offer:app:wxwork.exe', 'stop'])
+    } finally { useCallApps('darwin') }
+  })
   it('offers a muted Tencent room once, ignores an unreadable window, and offers again after a confirmed exit', async () => {
     const readRoom = async (tencentRoom: boolean | undefined, after = 0) => {
       reading = { micApps: [], events: [], tencentRoom }

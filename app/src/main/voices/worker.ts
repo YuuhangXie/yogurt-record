@@ -15,7 +15,7 @@ import { sherpaEngine } from './sherpa'
  * [key, embedding]; clips: the audio of windows not embedded yet that is still in memory, [key, samples]. With both
  * covering everything the recording is never opened.
  */
-export type VoicesRequest = { file: string; helper: string; embedding: string; spans: Span[]; known?: Array<[string, Float32Array]>; clips?: Array<[string, Float32Array]> }
+export type VoicesRequest = { review?: boolean; file: string; helper: string; embedding: string; spans: Span[]; known?: Array<[string, Float32Array]>; clips?: Array<[string, Float32Array]> }
 /** a round while the meeting is recorded: these windows embedded and nothing else (precompute.ts) */
 export type EmbedRequest = { embed: true; embedding: string; clips: Array<[string, Float32Array]> }
 export type VoicesEvent =

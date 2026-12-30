@@ -7,6 +7,7 @@ import { SCREEN_FRAMES, SCREEN_PARTIAL, SCREEN_RECORDING, type ScreenRecordingSt
 import { prepareScreenPlayback } from './screenPlayback'
 import { screenAudio, supportsAppAudio, type RecordingAudio } from './screenAudio'
 import type { ScreenAudio } from '../shared/screenRecording'
+import { soundCheck } from './soundCheck'
 import { audioHelperPath } from './capture'
 
 type Capture = {
@@ -19,6 +20,7 @@ export function hookScreenRecording(d: {
   dir: (id: string) => string
   known: (id: string) => boolean
   recording: () => boolean
+  mic?: () => string | null
   openWindow: () => void
   start: (folderId?: string, audio?: RecordingAudio) => Promise<string | null>
   changed: () => void
@@ -64,8 +66,35 @@ export function hookScreenRecording(d: {
     sources = new Map(list.map(source => [source.id, source]))
     return list.map(source => ({ id: source.id, name: source.name, appAudio: kind === 'window' && supportsAppAudio(), thumbnail: source.thumbnail?.toDataURL() ?? '' }))
   })
+  let testing: AbortController | undefined
+  ipcMain.on('screen-recording:stop-test', event => {
+    if (event.sender === d.window()?.webContents && event.senderFrame === event.sender.mainFrame) testing?.abort()
+  })
+  ipcMain.handle('screen-recording:test', async (e, id: unknown, choice: ScreenAudio) => {
+    if (!trusted(e) || d.recording() || starting || testing || typeof id !== 'string' || !sources.has(id)
+        || (choice?.mode === 'off' && !choice.microphone)) return null
+    const test = testing = new AbortController()
+    const abort = () => test.abort()
+    e.sender.once('destroyed', abort)
+    e.sender.once('did-start-navigation', abort)
+    e.sender.once('render-process-gone', abort)
+    try {
+      const config = await screenAudio(id, choice, audioHelperPath())
+      if (!config || !sources.has(id) || d.recording() || test.signal.aborted) return null
+      return await soundCheck(config, d.mic?.() ?? null, test.signal, levels => {
+        if (d.recording()) return abort()
+        if (!test.signal.aborted && !e.sender.isDestroyed()) e.sender.send('screen-recording:test-level', levels)
+      })
+    } catch { return null }
+    finally {
+      e.sender.removeListener('destroyed', abort)
+      e.sender.removeListener('did-start-navigation', abort)
+      e.sender.removeListener('render-process-gone', abort)
+      testing = undefined
+    }
+  })
   ipcMain.handle('screen-recording:select', async (e, id: unknown, choice?: ScreenAudio) => {
-    if (!trusted(e) || d.recording() || typeof id !== 'string') return false
+    if (!trusted(e) || testing || d.recording() || typeof id !== 'string') return false
     const request = ++sourceRequest
     selected = undefined
     granted = false

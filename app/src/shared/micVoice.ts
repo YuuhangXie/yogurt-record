@@ -22,7 +22,16 @@ export const isMine = (l: Line): boolean => l.track === 'me' && micVoice(l) === 
 
 /** under this share of the words from the computer's sound, nobody was on a call: a room heard on the mic (a standup had 1%) */
 const ONE_MIC_SHARE = 0.1
-const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length
+// A whole paragraph of Chinese can contain no spaces. Count words in those
+// lines too, so a long remote speaker is not mistaken for background noise.
+let segmenter: Intl.Segmenter | undefined
+function wordCount(s: string) {
+  if (!/\p{Script=Han}/u.test(s)) return s.split(/\s+/).filter(Boolean).length
+  segmenter ??= new Intl.Segmenter('zh', { granularity: 'word' })
+  let words = 0
+  for (const token of segmenter.segment(s)) if (token.isWordLike) words++
+  return words
+}
 
 /** Nothing (or next to nothing) came from a call: everyone was in the room, on the microphone */
 export function inRoom(segments: Array<{ track: string; text: string }>): boolean {
