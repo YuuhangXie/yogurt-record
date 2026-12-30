@@ -1,37 +1,24 @@
-# Builds previews on demand and signed packages for Release. The packaged speech helpers run on each host.
+# All supported desktops. Signing Windows and notarizing macOS are independent.
 name: Preview builds
 
 on:
   workflow_dispatch:
-    inputs:
-      linux:
-        description: Also build the Linux AppImage
-        type: boolean
-        default: false
   workflow_call:
     inputs:
       ref:
         description: The commit to build (empty = the one that started the run)
         type: string
         default: ''
-      release:
-        description: Build signed packages for a release
+      sign_windows:
+        description: Sign Windows installers with Azure Artifact Signing
         type: boolean
         default: false
       published_build:
         description: Enable channel checks in a tagged release
         type: boolean
         default: false
-      skip_mac:
-        description: Build Windows independently of macOS
-        type: boolean
-        default: false
       notarize_mac:
         description: Sign and notarize the macOS installer independently of Windows signing
-        type: boolean
-        default: false
-      linux:
-        description: Also build the Linux AppImage
         type: boolean
         default: false
     secrets:
@@ -53,7 +40,7 @@ permissions:
 
 concurrency:
   group: package-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !inputs.release }}
+  cancel-in-progress: ${{ !inputs.published_build }}
 
 env:
   # the same SDK and checksums as native-whisper.yml
@@ -67,11 +54,10 @@ env:
 
 jobs:
   mac:
-    if: ${{ !inputs.skip_mac }}
     name: macOS ARM64 installer
     runs-on: macos-26
     timeout-minutes: 60
-    environment: ${{ (inputs.release || inputs.notarize_mac) && 'release-signing' || 'preview-build' }}
+    environment: ${{ inputs.notarize_mac && 'release-signing' || 'preview-build' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -90,10 +76,10 @@ jobs:
       - name: Package and verify
         working-directory: app
         env:
-          RELEASE: ${{ inputs.release == true }}
+          NATIVE_UPDATE: ${{ inputs.notarize_mac && !contains(github.ref_name, '-beta.') }}
           PUBLISHED_BUILD: ${{ inputs.published_build == true }}
           YOGURT_SPARKLE_BUILD: ${{ inputs.published_build && github.run_number || '' }}
-          NOTARIZE_MAC: ${{ inputs.release || inputs.notarize_mac }}
+          NOTARIZE_MAC: ${{ inputs.notarize_mac == true }}
           CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -102,7 +88,7 @@ jobs:
         run: |
           metadata=(-c.extraMetadata.yogurtPreview=true)
           if [ "$PUBLISHED_BUILD" = true ]; then metadata=(-c.extraMetadata.yogurtPublishedRelease=true); fi
-          if [ "$RELEASE" = true ]; then metadata+=(-c.extraMetadata.yogurtNativeUpdate=true); fi
+          if [ "$NATIVE_UPDATE" = true ]; then metadata+=(-c.extraMetadata.yogurtNativeUpdate=true); fi
           if [ "$NOTARIZE_MAC" = true ]; then
             for key in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
               [ -n "${!key}" ] || { echo "::error::Missing release-signing credential $key"; exit 1; }
@@ -118,7 +104,7 @@ jobs:
             xcrun stapler staple dist/Yogurt-mac-arm64.dmg
             xcrun stapler validate dist/Yogurt-mac-arm64.dmg
             spctl --assess --type open --context context:primary-signature --verbose=2 dist/Yogurt-mac-arm64.dmg
-            if [ "$RELEASE" = true ]; then node scripts/refresh-latest.mjs dist/latest-mac.yml; fi
+            if [ "$NATIVE_UPDATE" = true ]; then node scripts/refresh-latest.mjs dist/latest-mac.yml; fi
           else
             unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
             export CSC_IDENTITY_AUTO_DISCOVERY=false
@@ -130,7 +116,7 @@ jobs:
           hdiutil verify dist/Yogurt-mac-arm64.dmg
           node scripts/mac-uuid.cjs "dist/mac-arm64/Yogurt Record.app"
           node scripts/asar-check.mjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar"
-          node scripts/check-update-build.mjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar" "$PUBLISHED_BUILD" "$RELEASE"
+          node scripts/check-update-build.mjs "dist/mac-arm64/Yogurt Record.app/Contents/Resources/app.asar" "$PUBLISHED_BUILD" "$NATIVE_UPDATE"
           if [ "$PUBLISHED_BUILD" = true ]; then
             node scripts/check-sparkle.mjs "dist/mac-arm64/Yogurt Record.app"
           fi
@@ -164,10 +150,19 @@ jobs:
     name: ${{ matrix.os }} installer
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(inputs.linux && '{"include":[{"os":"windows-latest","platform":"--win","unpacked":"win-unpacked","files":"app/dist/Yogurt-windows-*.exe"},{"os":"ubuntu-22.04","platform":"--linux","unpacked":"linux-unpacked","files":"app/dist/Yogurt-linux-*.AppImage"}]}' || '{"include":[{"os":"windows-latest","platform":"--win","unpacked":"win-unpacked","files":"app/dist/Yogurt-windows-*.exe"}]}') }}
+      matrix:
+        include:
+          - os: windows-latest
+            platform: --win
+            unpacked: win-unpacked
+            files: app/dist/Yogurt-windows-*.exe
+          - os: ubuntu-22.04
+            platform: --linux
+            unpacked: linux-unpacked
+            files: app/dist/Yogurt-linux-*.AppImage
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
-    environment: ${{ inputs.release && 'release-signing' || 'preview-build' }}
+    environment: ${{ matrix.platform == '--win' && inputs.sign_windows && 'release-signing' || 'preview-build' }}
     permissions:
       contents: read
       id-token: write
@@ -231,13 +226,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm -r typecheck
-      - name: Unit tests (Windows release)
-        if: runner.os == 'Windows' && inputs.release
+      - name: Unit tests (published desktop packages)
+        if: inputs.published_build
         run: pnpm -r test
       - name: Build (helpers, whisper-server, app)
         run: pnpm -C app build
       - name: Check Windows signing configuration
-        if: runner.os == 'Windows' && inputs.release
+        if: runner.os == 'Windows' && inputs.sign_windows
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
@@ -251,7 +246,7 @@ jobs:
             [ -n "${!key}" ] || { echo "::error::Missing release-signing variable $key"; exit 1; }
           done
       - name: Sign in to Azure (Windows release)
-        if: runner.os == 'Windows' && inputs.release
+        if: runner.os == 'Windows' && inputs.sign_windows
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -261,7 +256,8 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           PUBLISHED_BUILD: ${{ inputs.published_build == true }}
-          SIGN: ${{ inputs.release == true }}
+          SIGN: ${{ runner.os == 'Windows' && inputs.sign_windows }}
+          NATIVE_UPDATE: ${{ inputs.published_build && (runner.os == 'Linux' || inputs.sign_windows) }}
           PUBLISHER: ${{ vars.WINDOWS_PUBLISHER_NAME }}
           PROFILE: ${{ vars.WINDOWS_CERT_PROFILE }}
           ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
@@ -274,7 +270,7 @@ jobs:
           else
             set -- "$@" -c.extraMetadata.yogurtPreview=true
           fi
-          [ "$SIGN" = true ] && set -- "$@" -c.extraMetadata.yogurtNativeUpdate=true
+          [ "$NATIVE_UPDATE" = true ] && set -- "$@" -c.extraMetadata.yogurtNativeUpdate=true
           if [ "$RUNNER_OS" = Windows ] && [ "$SIGN" = true ]; then
             echo "::notice::Signing the Windows installer as $PUBLISHER"
             set -- "$@" "-c.win.azureSignOptions.publisherName=$PUBLISHER" "-c.win.azureSignOptions.endpoint=$ENDPOINT" \
@@ -300,13 +296,10 @@ jobs:
           $unsigned | ForEach-Object { Write-Host "::warning::not signed: $($_.FullName)" }
           $ours = $unsigned | Where-Object { $_.FullName -match '\\resources\\bin\\' }
           if ($ours) { throw "Yogurt's own helpers are not all signed: $($ours.Name -join ', ')" }
-      # a release also carries a website-only copy of the installer under its own name, so GitHub's download counts tell
-      # new installs (the website's links) from updates (latest.yml / latest-linux.yml keep the plain name; never change it)
-      - name: Website copy (release)
-        if: inputs.release
+      - name: Website copy (signed Windows)
+        if: runner.os == 'Windows' && inputs.sign_windows
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then from=Yogurt-windows-x64.exe; to=Yogurt-windows-x64-setup.exe
-          else from=Yogurt-linux-x86_64.AppImage; to=Yogurt-linux-x86_64-setup.AppImage; fi
+          from=Yogurt-windows-x64.exe; to=Yogurt-windows-x64-setup.exe
           cp "app/dist/$from" "app/dist/$to"
           cmp "app/dist/$from" "app/dist/$to"
           if grep -q -- "$to" app/dist/latest*.yml; then echo "::error::latest*.yml must name $from, not $to"; exit 1; fi
@@ -314,11 +307,14 @@ jobs:
       # the app holds only the built code, and its notes engine loads its dependencies
       - name: Check the app
         timeout-minutes: 5
+        env:
+          NATIVE_UPDATE: ${{ inputs.published_build && (runner.os == 'Linux' || inputs.sign_windows) }}
         run: |
           node app/scripts/asar-check.mjs app/dist/${{ matrix.unpacked }}/resources/app.asar
           cd app
-          node scripts/check-update-build.mjs dist/${{ matrix.unpacked }}/resources/app.asar ${{ inputs.published_build == true }} ${{ inputs.release == true }}
+          node scripts/check-update-build.mjs dist/${{ matrix.unpacked }}/resources/app.asar ${{ inputs.published_build == true }} "$NATIVE_UPDATE"
           if [ "$RUNNER_OS" = "Linux" ]; then
+            if [ "$NATIVE_UPDATE" = true ]; then grep -Fq 'Yogurt-linux-x86_64.AppImage' dist/latest-linux.yml; fi
             xvfb-run -a pnpm exec electron scripts/engine-smoke.cjs dist/${{ matrix.unpacked }}/resources/app.asar
           else
             pnpm exec electron scripts/engine-smoke.cjs dist/${{ matrix.unpacked }}/resources/app.asar
@@ -359,13 +355,11 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then pulseaudio --start --exit-idle-time=-1; fi
           node app/scripts/helpers-smoke.mjs --resources "$INSTALLED"
       - name: Cache the diarization model
-        if: runner.os == 'Windows'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/yogurt-nemotron
           key: nemotron-${{ runner.os }}-${{ hashFiles('app/src/main/voices/nemotron-model.json') }}
       - name: The installed diarization engine runs
-        if: runner.os == 'Windows'
         run: node app/scripts/nemotron-smoke.mjs "$INSTALLED" "$RUNNER_TEMP/yogurt-nemotron"
       - name: The installed whisper-server transcribes
         if: always() && env.INSTALLED != ''
