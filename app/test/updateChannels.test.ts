@@ -1,11 +1,17 @@
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { createHash, sign } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { UpdateStatus } from '../src/shared/types'
-import { findReleaseInstaller, installerAsset } from '../src/main/updateReleases'
+import { confirmWindowsRelease, findReleaseInstaller, installerAsset } from '../src/main/updateReleases'
+import { projectRepository } from '../src/shared/project'
+
+const signing = await vi.hoisted(async () => (await import('node:crypto')).generateKeyPairSync('ed25519'))
+vi.mock('../src/main/release-public-key.json', () => ({
+  publicKey: signing.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+}))
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>()
 const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
@@ -175,6 +181,32 @@ it('uses the signed updater only for stable releases and still offers the instal
   }
 })
 
+function windowsManifest(version: string) {
+  const payload = JSON.stringify({ repository: projectRepository, version, assets: [{ name: 'Yogurt-windows-x64.exe', size, sha256 }] })
+  return { payload, signature: sign(null, Buffer.from(payload), signing.privateKey).toString('base64') }
+}
+
+it('requires matching signed metadata before a direct Windows download', async () => {
+  const name = 'Yogurt-windows-x64.exe'
+  const installer = { version: '0.4.0', beta: false, sha256, size, url: 'unused' }
+  const signal = new AbortController().signal
+  const confirm = (patch = {}) => confirmWindowsRelease(request, { ...installer, ...patch }, name, signal)
+  request.mockResolvedValueOnce(new Response(null, { status: 404 }))
+  await expect(confirm()).rejects.toThrow('404')
+  const manifest = windowsManifest(installer.version)
+  request.mockResolvedValueOnce(Response.json({ ...manifest, payload: manifest.payload + ' ' }))
+  await expect(confirm()).rejects.toThrow('signature')
+  request.mockImplementation(async () => Response.json(manifest))
+  for (const patch of [{ size: size + 1 }, { sha256: '0'.repeat(64) }, { version: '0.5.0' }]) {
+    await expect(confirm(patch)).rejects.toThrow('signed release')
+  }
+  await confirm()
+  expect(request).toHaveBeenLastCalledWith(`${projectRepository}/releases/download/v0.4.0/update-manifest.json`, expect.anything())
+  request.mockClear()
+  await confirm({ mirror: true })
+  expect(request).not.toHaveBeenCalled()
+})
+
 it('automatically downloads a Windows beta and runs the local NSIS installer after a requested quit', async () => {
   vi.useFakeTimers()
   const dir = mkdtempSync(join(tmpdir(), 'yogurt-windows-update-'))
@@ -184,6 +216,7 @@ it('automatically downloads a Windows beta and runs the local NSIS installer aft
     const windows = 'Yogurt-windows-x64.exe'
     await hookUpdates({ file: join(dir, 'settings.json'), available: true, native: false, asset: windows, recording: () => recording })
     request.mockResolvedValueOnce(Response.json([release('0.5.0-beta.1', { assets: [{ name: windows, state: 'uploaded', size, digest: `sha256:${sha256}` }] })]))
+    request.mockResolvedValueOnce(Response.json(windowsManifest('0.5.0-beta.1')))
     request.mockResolvedValueOnce(new Response(installerContents, { headers: { 'Content-Length': String(size) } }))
     handlers.get('updates:check')!()
     const status = () => handlers.get('updates:status')!() as UpdateStatus

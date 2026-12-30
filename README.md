@@ -19,6 +19,10 @@ Our conversations should be our own business. Good notes shouldn't need third-pa
 
 ## Download
 
+[Windows 中文使用指南](docs/windows-zh-CN.md) · [Windows x64 stable installer](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/Yogurt-windows-x64.exe)
+
+The v0.4.0 stable release is for Windows x64. Its installer has no publisher signature. Starting with Windows 0.4.0, in-app installer downloads also require the signed update manifest. For Apple Silicon, choose the latest release with a Mac disk image.
+
 Download Apple Silicon macOS and Windows x64 installers from [GitHub Releases](https://github.com/YuuhangXie/yogurt-record/releases). Feature previews appear under **Pre-release**. On-demand builds remain available in [GitHub Actions](https://github.com/YuuhangXie/yogurt-record/actions/workflows/preview.yml).
 
 Choose **Stable releases** or **Beta releases** under **Settings → Updates**. Beta includes both channels. An installed beta starts on the beta channel, and an installed stable release starts on the stable channel. Switching channels keeps the installed version until a newer release is available.

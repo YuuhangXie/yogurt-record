@@ -3,11 +3,12 @@ import { readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { downloadDeps, ensureFile, type Progress } from './downloader'
 import type { Fetch } from './proxyFetch'
-import { normalizeUpdateMirror, officialInstallerUrl, type ReleaseInstaller } from './updateReleases'
+import { confirmWindowsRelease, normalizeUpdateMirror, officialInstallerUrl, type ReleaseInstaller } from './updateReleases'
 
 export async function downloadInstaller(o: { installer: ReleaseInstaller; asset: string; root: string; mirror?: string;
   fetch: Fetch; signal: AbortSignal; progress(p: Progress): void }): Promise<string> {
   const { installer, asset, root, signal } = o
+  await confirmWindowsRelease(o.fetch, installer, asset, signal)
   const folder = `v${installer.version}-${installer.sha256}`
   const direct = officialInstallerUrl(installer.version, asset)
   const mirror = o.mirror && new URL(`v${installer.version}/${asset}`, normalizeUpdateMirror(o.mirror)).href

@@ -58,6 +58,22 @@ async function readReleaseText(response: Response): Promise<string> {
   } finally { await reader.cancel().catch(() => {}) }
 }
 
+// A GitHub asset digest checks the bytes, but a Windows installer may have no
+// publisher certificate. Require the app's release key to authorize the exact
+// version, filename, length and digest as well, including on a cached download.
+export async function confirmWindowsRelease(request: RequestRelease, installer: ReleaseInstaller, asset: string, signal: AbortSignal) {
+  // Mirror metadata was already authenticated with readReleaseManifest.
+  if (installer.mirror || asset !== installerAsset('win32', 'x64')) return
+  const response = await request(officialInstallerUrl(installer.version, 'update-manifest.json'), {
+    redirect: 'follow', signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+  })
+  if (!response.ok) throw new Error(`GitHub update manifest returned HTTP ${response.status}`)
+  const signed = readReleaseManifest(JSON.parse(await readReleaseText(response)), asset)
+  if (signed.version !== installer.version || signed.size !== installer.size || signed.sha256 !== installer.sha256) {
+    throw new Error('Installer does not match the signed release')
+  }
+}
+
 async function releaseChecksum(request: RequestRelease, version: string, asset: string, init: RequestInit): Promise<string> {
   const response = await request(officialInstallerUrl(version, 'SHA256SUMS.txt'), { ...init, redirect: 'follow' })
   if (!response.ok) throw new Error(`GitHub checksums returned HTTP ${response.status}`)
