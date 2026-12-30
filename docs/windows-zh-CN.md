@@ -1,6 +1,6 @@
 # Yogurt Record Windows 使用指南
 
-从 [GitHub 正式版](https://github.com/YuuhangXie/yogurt-record/releases/latest) 下载 `Yogurt-windows-x64.exe`。0.4.0 面向 Windows x64，安装程序没有 Windows 发布者签名。安装时可以分别选择程序和模型的位置。
+从 [GitHub 正式版](https://github.com/YuuhangXie/yogurt-record/releases/latest) 下载 `Yogurt-windows-x64.exe`。选择 Windows x64 的 EXE 文件。当前安装程序没有 Windows 发布者签名。安装时可以分别选择程序和模型的位置。
 
 ## 只听会，怎样避免把自己的声音录进去？
 

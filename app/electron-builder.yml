@@ -1,7 +1,7 @@
 appId: so.yogurt.app
 productName: Yogurt Record
 copyright: Copyright © 2026 Frigade
-# Signed releases serve updater metadata from the public repository.
+# Published packages serve updater metadata from the public repository.
 publish:
   provider: github
   owner: YuuhangXie
@@ -95,7 +95,7 @@ mac:
     NSBluetoothAlwaysUsageDescription: Yogurt doesn't use Bluetooth.
     NSBluetoothPeripheralUsageDescription: Yogurt doesn't use Bluetooth.
   # signs with the Developer ID certificate in the keychain (or CSC_LINK on CI); notarized by scripts/release-mac.sh or CI
-# Windows and Linux: unsigned, built by .github/workflows/preview.yml (by hand, or for a release from release.yml).
+# Windows and Linux share the packaging workflow. Windows publisher signing is independent of Linux.
 win:
   executableName: Yogurt
   # a platform's files list replaces the one above, so it repeats it

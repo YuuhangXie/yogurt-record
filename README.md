@@ -19,17 +19,21 @@ Our conversations should be our own business. Good notes shouldn't need third-pa
 
 ## Download
 
-[Windows 中文使用指南](docs/windows-zh-CN.md) · [Windows x64 stable installer](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/Yogurt-windows-x64.exe)
+[Latest stable release](https://github.com/YuuhangXie/yogurt-record/releases/latest) · [Windows 中文使用指南](docs/windows-zh-CN.md)
 
-The v0.4.0 stable release is for Windows x64. Its installer has no publisher signature. Starting with Windows 0.4.0, in-app installer downloads also require the signed update manifest. For Apple Silicon, choose the latest release with a Mac disk image.
+| Desktop | Installer | First run |
+| --- | --- | --- |
+| Windows x64 | [Download the EXE](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/Yogurt-windows-x64.exe) | Choose the app and model folders. Windows may show an unknown publisher warning. |
+| macOS Apple Silicon | [Download the DMG](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/Yogurt-mac-arm64.dmg) | Drag Yogurt Record to Applications. The current build uses an ad-hoc signature and has no Apple notarization. |
+| Linux x86_64 | [Download the AppImage](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/Yogurt-linux-x86_64.AppImage) | Run `chmod +x Yogurt-linux-x86_64.AppImage` and start the file from a writable folder. |
 
-Download Apple Silicon macOS and Windows x64 installers from [GitHub Releases](https://github.com/YuuhangXie/yogurt-record/releases). Feature previews appear under **Pre-release**. On-demand builds remain available in [GitHub Actions](https://github.com/YuuhangXie/yogurt-record/actions/workflows/preview.yml).
+Check the installer against [SHA256SUMS.txt](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/SHA256SUMS.txt). The [signed manifest](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/update-manifest.json) covers the same files. [GitHub Releases](https://github.com/YuuhangXie/yogurt-record/releases) lists beta versions as **Pre-release**. [On-demand builds](https://github.com/YuuhangXie/yogurt-record/actions/workflows/preview.yml) produce all three installers with update checks disabled.
 
 Choose **Stable releases** or **Beta releases** under **Settings → Updates**. Beta includes both channels. An installed beta starts on the beta channel, and an installed stable release starts on the stable channel. Switching channels keeps the installed version until a newer release is available.
 
-Yogurt downloads and verifies updates inside the app. On macOS and Windows, choose **Restart to update** after the download finishes. If you installed macOS beta.10 or earlier, install beta.11 once from its disk image to enable Sparkle updates. Ad-hoc signed Mac builds may ask for recording permissions again after an update.
+After an in-app download, choose **Restart to update**. Windows verifies the signed release manifest, macOS uses signed Sparkle updates and the Linux AppImage uses the GitHub update feed. Keep the AppImage in a writable folder for updates. If you installed macOS beta.10 or earlier, install beta.11 once from its disk image to enable Sparkle updates. Ad-hoc signed Mac builds may ask for recording permissions again after an update.
 
-Published builds check GitHub Releases directly. In **Settings → Updates → App update mirror**, enter a compatible HTTPS mirror or leave it blank for GitHub.
+Published builds check GitHub Releases directly. On Windows and macOS, in **Settings → Updates → App update mirror**, enter a compatible HTTPS mirror or leave it blank for GitHub.
 
 If Hugging Face is unreachable, model downloads automatically try [HF-Mirror](https://hf-mirror.com/) with the same model revision and SHA-256 check. **Settings → General → Model download source** can prefer the mirror or use Hugging Face only. An HTTPS `HF_ENDPOINT` can select another compatible model mirror.
 

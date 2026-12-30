@@ -568,6 +568,7 @@ export type UpdateStatus = {
   available: boolean
   on: boolean
   channel: UpdateChannel
+  appImage?: boolean
   mirror?: string
   modelSource?: ModelDownloadSource
   progress?: number

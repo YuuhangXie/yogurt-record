@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 const version = '0.3.1'
 const release = {
   'darwin-arm64': ['macos-aarch64-cpu.tar.gz', 'd829fedaf29a397c7ce2ff86761c465323efdeab1c61851e2b249cf8e8f85122'],
+  'linux-x64': ['linux-x86_64-cpu.tar.gz', '3613e32436ed8a760b6faafdb70121c53fe2a39341df33182fd946685d712e68'],
   'win32-x64': ['windows-x86_64-cpu.zip', '18b422adc6866fcc0778c6505a5ea0bd5d4e10e4916cde6b8687b63ac25ae3c8'],
 }[`${process.platform}-${process.arch}`]
 
