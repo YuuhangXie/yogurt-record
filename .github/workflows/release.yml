@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       beta: ${{ steps.tag.outputs.beta }}
+      mac: ${{ steps.tag.outputs.mac }}
       notarize_mac: ${{ steps.tag.outputs.notarize_mac }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -27,6 +28,7 @@ jobs:
       - id: tag
         env:
           RELEASE_TAG: ${{ github.ref_name }}
+          INCLUDE_MAC_STABLE: ${{ vars.YOGURT_INCLUDE_MAC_STABLE }}
           NOTARIZE_MAC_PRERELEASES: ${{ vars.YOGURT_NOTARIZE_MAC_PRERELEASES }}
         run: |
           set -euo pipefail
@@ -36,8 +38,11 @@ jobs:
           test "$(git cat-file -t "refs/tags/$RELEASE_TAG")" = tag
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
           test "$RELEASE_TAG" = "v$(jq -r .version app/package.json)"
+          mac=false
+          if [ "$beta" = true ] || [ "$INCLUDE_MAC_STABLE" = true ]; then mac=true; fi
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
           notarize_mac=false
-          if [ "$beta" = false ] || [ "$NOTARIZE_MAC_PRERELEASES" = true ]; then notarize_mac=true; fi
+          if [ "$mac" = true ] && { [ "$beta" = false ] || [ "$NOTARIZE_MAC_PRERELEASES" = true ]; }; then notarize_mac=true; fi
           echo "beta=$beta" >> "$GITHUB_OUTPUT"
           echo "notarize_mac=$notarize_mac" >> "$GITHUB_OUTPUT"
 
@@ -48,6 +53,7 @@ jobs:
     with:
       ref: ${{ github.sha }}
       published_build: true
+      skip_mac: ${{ needs.version.outputs.mac != 'true' }}
       release: ${{ needs.version.outputs.beta == 'false' }}
       notarize_mac: ${{ needs.version.outputs.notarize_mac == 'true' }}
     secrets:
@@ -81,28 +87,32 @@ jobs:
         working-directory: files
         env:
           BETA: ${{ needs.version.outputs.beta }}
+          MAC: ${{ needs.version.outputs.mac }}
         run: |
           set -euo pipefail
-          required=(Yogurt-mac-arm64.dmg Yogurt-windows-x64.exe Yogurt-mac-arm64.zip sparkle.xml sparkle-github.xml)
+          required=(Yogurt-windows-x64.exe)
+          if [ "$MAC" = true ]; then
+            required+=(Yogurt-mac-arm64.dmg Yogurt-mac-arm64.zip sparkle.xml sparkle-github.xml)
+            if [ "$BETA" = false ]; then required+=(latest-mac.yml); fi
+          fi
           if [ "$BETA" = false ]; then
-            required+=(Yogurt-windows-x64-setup.exe latest-mac.yml latest.yml)
+            required+=(Yogurt-windows-x64-setup.exe latest.yml)
           fi
           for f in "${required[@]}"; do
             test -s "$f" || { echo "::error::Missing release asset $f"; exit 1; }
           done
           if [ "$BETA" = false ]; then
             cmp Yogurt-windows-x64.exe Yogurt-windows-x64-setup.exe
-            grep -Fq 'Yogurt-mac-arm64.zip' latest-mac.yml
+            if [ "$MAC" = true ]; then grep -Fq 'Yogurt-mac-arm64.zip' latest-mac.yml; fi
             grep -Fq 'Yogurt-windows-x64.exe' latest.yml
-            sha256sum Yogurt-* latest*.yml sparkle*.xml > SHA256SUMS.txt
-          else
-            sha256sum "${required[@]}" > SHA256SUMS.txt
           fi
+          sha256sum "${required[@]}" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
       - name: Sign the update manifest
         env:
           YOGURT_RELEASE_MANIFEST_KEY: ${{ secrets.YOGURT_RELEASE_MANIFEST_KEY }}
           RELEASE_TAG: ${{ github.ref_name }}
+          INCLUDE_MAC: ${{ needs.version.outputs.mac }}
         run: node app/scripts/sign-update-manifest.mjs files "$RELEASE_TAG"
       - name: Create or complete the draft
         env:
@@ -150,13 +160,3 @@ jobs:
             gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
           fi
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
-
-  mirror:
-    name: Sync update mirror
-    needs: [version, draft]
-    # Publishing a beta with GITHUB_TOKEN does not trigger the separate release event.
-    if: needs.version.outputs.beta == 'true'
-    uses: ./.github/workflows/sync-update-mirror.yml
-    permissions:
-      contents: read
-      id-token: write

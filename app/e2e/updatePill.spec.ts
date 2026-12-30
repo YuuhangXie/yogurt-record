@@ -29,7 +29,7 @@ test('the Chinese update settings keep the selected channel and mirror across re
       const mirror = page.getByLabel('应用更新镜像')
       const saveMirror = mirror.locator('..').getByRole('button', { name: '保存' })
       if (phase === 'configure') {
-        await expect(mirror).toHaveValue('https://pages-1301154252.cos.ap-hongkong.myqcloud.com/yogurt-record/')
+        await expect(mirror).toHaveValue('')
         await channel.selectOption({ label: '正式版' })
         await expect(channel).toHaveValue('stable')
         await channel.selectOption({ label: '测试版' })

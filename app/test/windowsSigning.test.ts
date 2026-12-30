@@ -8,6 +8,14 @@ const preview = readFileSync(join(root, '.github/workflows/preview.yml'), 'utf8'
 const release = readFileSync(join(root, '.github/workflows/release.yml'), 'utf8')
 
 describe('Windows signing', () => {
+  it('allows a signed Windows-only stable tag without Apple credentials', () => {
+    expect(release).toContain('YOGURT_INCLUDE_MAC_STABLE')
+    expect(release).toContain("skip_mac: ${{ needs.version.outputs.mac != 'true' }}")
+    expect(preview).toContain('if: ${{ !inputs.skip_mac }}')
+    expect(release).toContain('required=(Yogurt-windows-x64.exe)')
+    expect(release).toContain('INCLUDE_MAC: ${{ needs.version.outputs.mac }}')
+    expect(readFileSync(join(root, 'app/scripts/sign-update-manifest.mjs'), 'utf8')).toContain("process.env.INCLUDE_MAC !== 'false'")
+  })
   it('release.yml lets the Windows build ask GitHub for a sign-in token', () => {
     expect(release).toMatch(/uses: \.\/\.github\/workflows\/preview\.yml[\s\S]*?id-token: write/)
   })

@@ -8,7 +8,9 @@ const { YOGURT_RELEASE_MANIFEST_KEY: privateKey, GITHUB_REPOSITORY: repository }
 if (!/^v\d+\.\d+\.\d+(?:-beta\.\d+)?$/.test(tag) || !privateKey || !repository) throw new Error('Missing release manifest inputs')
 
 const assets = []
-for (const name of ['Yogurt-mac-arm64.dmg', 'Yogurt-windows-x64.exe', 'Yogurt-mac-arm64.zip', 'sparkle.xml', 'sparkle-github.xml']) {
+const names = ['Yogurt-windows-x64.exe']
+if (process.env.INCLUDE_MAC !== 'false') names.push('Yogurt-mac-arm64.dmg', 'Yogurt-mac-arm64.zip', 'sparkle.xml', 'sparkle-github.xml')
+for (const name of names) {
   const file = join(directory, name)
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(file)) hash.update(chunk)
