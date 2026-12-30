@@ -23,11 +23,13 @@ if (!cached || !verified(cached)) {
 }
 
 const audio = fileURLToPath(new URL('../resources/speed/clip.wav', import.meta.url))
-const result = spawnSync(exe, ['diarize', audio, '--model', path, '--device', 'cpu', '--preset', 'v3-streaming', '--format', 'json'],
-  { encoding: 'utf8', timeout: 120_000, windowsHide: true })
-if (result.status !== 0) throw new Error(result.error?.message ?? result.stderr)
-const { segments } = JSON.parse(result.stdout)
-if (!Array.isArray(segments) || !segments.length || segments.some(s => !Number.isInteger(s.speaker) || !(s.start >= 0 && s.end > s.start))) {
-  throw new Error('Nemotron did not return valid speaker segments')
+for (const flags of [[], ['--onset', '0.45', '--offset', '0.35', '--min-duration-on', '0.15']]) {
+  const result = spawnSync(exe, ['diarize', audio, '--model', path, '--device', 'cpu', '--preset', 'v3-streaming', ...flags, '--format', 'json'],
+    { encoding: 'utf8', timeout: 120_000, windowsHide: true })
+  if (result.status !== 0) throw new Error(result.error?.message ?? result.stderr)
+  const { segments } = JSON.parse(result.stdout)
+  if (!Array.isArray(segments) || !segments.length || segments.some(s => !Number.isInteger(s.speaker) || !(s.start >= 0 && s.end > s.start))) {
+    throw new Error('Nemotron did not return valid speaker segments')
+  }
+  console.log(`Nemotron diarized the speech fixture into ${segments.length} timed segments.`)
 }
-console.log(`Nemotron diarized the speech fixture into ${segments.length} timed segments.`)

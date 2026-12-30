@@ -26,6 +26,10 @@ describe('whose line a mic line is', () => {
 })
 
 describe('a room on one microphone', () => {
+  it('keeps a Chinese remote paragraph on the remote track even with no spaces', () => {
+    expect(inRoom([seg('me', 'me', 'one two three four five six seven eight nine ten eleven'),
+      seg('them', null, '今天我们讨论产品设计和下个版本的交付计划。')])).toBe(false)
+  })
   it('is a meeting with next to nothing from a call', () => {
     expect(inRoom([seg('me', 'me'), seg('me', 'me')])).toBe(true)
     expect(inRoom([seg('me', 'me', 'one two three four five six seven eight nine ten eleven'), seg('them', null, 'hm')])).toBe(true)

@@ -1,4 +1,6 @@
 {
+  "Review uncertain speakers": "以下发言需要确认",
+  "Choose speaker": "选择说话人",
   "Count all speakers, including yourself if you spoke. Save to use this count for regrouping or supported file transcription.": "填写实际发言人数，你发言了也算一人。保存后可用于重新分组，以及支持指定人数的文件转写。",
   "Feishu": "飞书",
   "DingTalk": "钉钉",
@@ -62,7 +64,6 @@
   "System audio failed to save. Check disk space.": "系统录音保存失败，请检查磁盘空间。",
   "App audio unavailable. Other apps are still excluded.": "无法采集所选应用的声音，未切换到系统全局录音。",
   "Less than 1 GB left on the recording drive. Free up space soon.": "录制磁盘剩余空间不足 1 GB，请尽快释放空间。",
-  "Count everyone speaking, including you. Used on the next supported file transcription. A silent microphone does not count.": "填写发言总人数，自己发言也算一人。下次用支持分人的长文件模型转写时生效，全程静音的麦克风不占人数。",
   "Assign to": "归到",
   "Change speaker": "修改说话人",
   "Enter transcript text before saving.": "请输入逐字稿内容后再保存。",

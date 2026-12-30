@@ -31,7 +31,7 @@ export function regroup(lines: NamedLine[], turns: VoiceTurn[], fixed: Set<numbe
   if (limit === 1 && human.size <= 1) {
     const name = [...human][0] ?? 'Speaker 1'
     const changes = lines.filter(l => !locked.has(l.id) && l.speaker !== name).map(l => ({ id: l.id, before: l.speaker, after: name }))
-    return { changes, groups: 1, protectedLines: locked.size, uncertain: 0 }
+    return { changes, groups: 1, protectedLines: locked.size, uncertain: 0, unresolved: [] }
   }
   const groups = new Map<number, Map<string, number>>()
   const duration = new Map<number, number>()
@@ -61,13 +61,13 @@ export function regroup(lines: NamedLine[], turns: VoiceTurn[], fixed: Set<numbe
     used.add(name)
     assigned.set(v, name)
   }
-  let uncertain = 0
+  const unresolved: number[] = []
   const changes = lines.flatMap(l => {
     if (locked.has(l.id)) return []
     const v = at.get(l.id)
     const name = v == null ? undefined : assigned.get(v)
-    if (!name) { uncertain++; return [] }
+    if (!name) { unresolved.push(l.id); return [] }
     return name === l.speaker ? [] : [{ id: l.id, before: l.speaker, after: name }]
   })
-  return { changes, groups: used.size, protectedLines: locked.size, uncertain }
+  return { changes, groups: used.size, protectedLines: locked.size, uncertain: unresolved.length, unresolved }
 }

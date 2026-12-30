@@ -2,9 +2,15 @@ import { useState, type FormEvent } from 'react'
 import { t } from '../../../shared/i18n'
 import { type GroupPreview, MAX_EXPECTED_SPEAKERS, validSpeakerCount } from '../../../shared/transcriptEdits'
 import type { Segment } from '../../../shared/types'
+import { clock, transcriptSpeaker } from '../../../shared/transcript'
+import { isMine } from '../../../shared/micVoice'
+import { Play } from './Icons'
 import { AUDIO_SPEAKER } from '../../../shared/audioUpload'
 
-export function SpeakerGroups({ id, lines, expected, allowRegroup }: { allowRegroup?: boolean; id: string; lines: Segment[]; expected: number | null }) {
+export function SpeakerGroups({ id, lines, expected, allowRegroup, listen, resolve }: {
+  allowRegroup?: boolean; id: string; lines: Segment[]; expected: number | null
+  listen?: (line: Segment) => void; resolve: (line: Segment) => void
+}) {
   const [input, setInput] = useState(expected == null ? '' : String(expected))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(false)
@@ -36,8 +42,8 @@ export function SpeakerGroups({ id, lines, expected, allowRegroup }: { allowRegr
       setMessage(result === 'saved' ? t('Speaker changes applied. You can undo this in the transcript.') : t('The transcript changed. Preview the groups again.'))
     } catch { setError(true) } finally { setSaving(false) }
   }
-  const groups = new Set(lines.filter(line => !line.hidden && line.speaker && line.speaker !== AUDIO_SPEAKER)
-    .map(line => JSON.stringify([line.track, line.speaker])))
+  const groups = new Set(lines.filter(line => !line.hidden && (line.speaker || isMine(line)) && line.speaker !== AUDIO_SPEAKER)
+    .map(line => JSON.stringify([line.track, isMine(line) ? 'me' : line.speaker])))
   const count = input.trim() ? Number(input) : null
   const detected = groups.size
   async function saveCount(event: FormEvent) {
@@ -50,19 +56,43 @@ export function SpeakerGroups({ id, lines, expected, allowRegroup }: { allowRegr
   }
   if (preview) {
     const byId = new Map(lines.map(l => [l.id, l]))
+    const time = (line: Segment) => listen
+      ? <button type="button" className="ghost-btn transcript-review-time" aria-label={t('Listen to segment at {time}', { time: clock(line.startMs) })}
+          onClick={() => listen(line)}><Play size={14} aria-hidden="true" /> {clock(line.startMs)}</button>
+      : <time>{clock(line.startMs)}</time>
     return <>
       <strong>{t('Review speaker changes')}</strong>
       <p className="settings-description">{t('Detected speaker groups')} {preview.groups} · {t('Kept names')} {preview.protectedLines} · {t('Uncertain lines left alone')} {preview.uncertain}</p>
-      {preview.changes.length === 0 ? <p className="settings-description">{t('No speaker changes suggested.')}</p> :
-        <div className="regroup-preview">{preview.changes.map(c => <label key={c.id}>
-          <input type="checkbox" disabled={saving} checked={!ignored.has(c.id)} onChange={e => {
-            const next = new Set(ignored)
-            if (e.target.checked) next.delete(c.id)
-            else next.add(c.id)
-            setIgnored(next)
-          }} />
-          <span><strong>{c.before || t('Unknown speaker')} → {c.after}</strong><br />{byId.get(c.id)?.text}</span>
-        </label>)}</div>}
+      {preview.changes.length === 0 && <p className="settings-description">{t('No speaker changes suggested.')}</p>}
+      <div className="regroup-preview">
+        {preview.changes.map(c => {
+          const line = byId.get(c.id)
+          if (!line) return null
+          return <div key={c.id}>
+            {time(line)}
+            <label>
+              <input type="checkbox" disabled={saving} checked={!ignored.has(c.id)} onChange={e => {
+                const next = new Set(ignored)
+                if (e.target.checked) next.delete(c.id)
+                else next.add(c.id)
+                setIgnored(next)
+              }} />
+              <span><strong>{c.before || t('Unknown speaker')} → {c.after}</strong><br />{line.text}</span>
+            </label>
+          </div>
+        })}
+        {!!preview.uncertain && <strong>{t('Review uncertain speakers')}</strong>}
+        {preview.unresolved.map(segment => {
+          const line = byId.get(segment)
+          if (!line) return null
+          return <div key={segment}>
+            {time(line)}
+            <button type="button" className="ghost-btn regroup-line" disabled={saving} onClick={() => resolve(line)}>
+              <strong>{transcriptSpeaker(line)} · {t('Choose speaker')}</strong>{line.text}
+            </button>
+          </div>
+        })}
+      </div>
       <div className="speaker-group-row">
         <button type="button" className="ghost-btn" disabled={saving} onClick={() => setPreview(undefined)}>{t('Back')}</button>
         {!!preview.changes.length && <button type="button" className="workspace-button primary" disabled={saving || ignored.size === preview.changes.length} onClick={() => void apply()}>{t('Apply selected')} ({preview.changes.length - ignored.size})</button>}

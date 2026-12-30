@@ -164,7 +164,7 @@ export function ScreenRecordingDialog({ folderId, initialKind = 'screen', onClos
           onChange={e => setMicrophone(e.target.checked)} /> {t('Record microphone')}</label>
         {(mode !== 'off' || microphone) && <label>{t('Expected speakers')}
           <input type="number" min={1} max={MAX_EXPECTED_SPEAKERS} step={1} className="settings-name-field" disabled={busy}
-            title={t('Count everyone speaking, including you. Used on the next supported file transcription. A silent microphone does not count.')}
+            title={t('Count all speakers, including yourself if you spoke. Save to use this count for regrouping or supported file transcription.')}
             placeholder={t('Auto')} value={count} onChange={e => setCount(e.target.value)} />
         </label>}
       </div>

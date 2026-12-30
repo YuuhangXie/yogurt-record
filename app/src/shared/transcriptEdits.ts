@@ -19,5 +19,6 @@ export type GroupPreview = {
   groups: number
   protectedLines: number
   uncertain: number
+  unresolved: number[]
 }
 export type RegroupResult = GroupPreview | 'busy' | 'missing-model' | 'missing-audio' | 'changed' | 'failed'

@@ -8,6 +8,8 @@ import { i18nKeys } from '../scripts/i18n-keys.mjs'
 const keys: string[] = i18nKeys()
 // Yogurt Record's model settings, transcript editor and update channels ship in English and Chinese.
 const englishFallback = new Set([
+  "Review uncertain speakers",
+  "Choose speaker",
   "Count all speakers, including yourself if you spoke. Save to use this count for regrouping or supported file transcription.",
   "Feishu",
   "DingTalk",
@@ -73,7 +75,6 @@ const englishFallback = new Set([
   "System audio failed to save. Check disk space.",
   "App audio unavailable. Other apps are still excluded.",
   "Less than 1 GB left on the recording drive. Free up space soon.",
-  "Count everyone speaking, including you. Used on the next supported file transcription. A silent microphone does not count.",
   "Assign to",
   "Change speaker",
   "Enter transcript text before saving.",

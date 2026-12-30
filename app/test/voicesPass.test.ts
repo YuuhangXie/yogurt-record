@@ -395,6 +395,19 @@ describe("where the worker finds sherpa-onnx's libraries", () => {
 })
 
 describe('reviewing suggested speaker groups', () => {
+  it('caps automatic labels by duration, reserves a speaking mic, and keeps stray lines available for review', async () => {
+    const s = setup({ tellApart: async request => ({
+      turns: request.spans.map((span, i) => ({ ...span, voice: [2, 1, 0, 2][i] })), voices: 3,
+    }) })
+    s.store.updateMeeting(s.m.id, { expectedSpeakerCount: 2 })
+    await s.voices.run(s.m.id)
+    expect(s.them()).toEqual(['Speaker 1', null, null, 'Speaker 1'])
+    expect(s.mic()).toEqual([null])
+    const r = setup({ room: [null, null, null, null] })
+    r.store.updateMeeting(r.m.id, { expectedSpeakerCount: 2 })
+    await r.voices.run(r.m.id)
+    expect(r.mic()).toEqual(['Speaker 1', 'Speaker 2', 'Speaker 1', 'Speaker 2'])
+  })
   it('previews only, accepts a subset and undoes without losing edited words', async () => {
     const { voices, store, m, them, mic } = setup({ speakers: ['Speaker 1', 'Speaker 2', 'Speaker 3', 'Speaker 4'] })
     const [, a, , c, d] = store.segments(m.id)
@@ -422,6 +435,7 @@ describe('reviewing suggested speaker groups', () => {
     const result = await voices.preview(m.id, null, new Set())
     if (typeof result === 'string') throw new Error(result)
     expect(result.uncertain).toBe(1)
+    expect(result.unresolved).toEqual([store.segments(m.id)[5].id])
     expect(result.changes.map(c => c.before)).toEqual([null, null])
     const line = store.segments(m.id)[2]
     store.editTranscript(m.id, { kind: 'text', segmentId: line.id, previousText: line.text, text: '改过了' })
