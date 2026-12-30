@@ -350,14 +350,38 @@ pub fn default_outputs() -> Vec<String> {
     crate::mix::outputs(id(eConsole), id(eCommunications))
 }
 
+#[derive(Clone, Copy)]
+pub enum SystemAudio {
+    All,
+    Off,
+    Window(usize, u32),
+}
+
+pub fn window_pid(handle: usize) -> u32 {
+    if handle == 0 { return 0; }
+    let hwnd = windows::Win32::Foundation::HWND(handle as *mut _);
+    let mut pid = 0;
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid)); }
+    pid
+}
+
 /// The computer's sound, one stream per output it plays to; more than one is mixed into `them`.
 /// Every output by default: the default output, and the default communication device where Teams plays calls when it
 /// differs (#167), Yogurt's own sound included (Yogurt plays nothing while recording unless asked).
 /// Process loopback, every app except Yogurt (Windows 10 2004 and newer), only on YOGURT_AUDIO_LOOPBACK=process:
 /// it heard nothing of the new Teams on the very device it played to on some computers (#35, a Jabra headset).
-pub fn start_system(tx: Sender<Ev>, clock: Clock) -> Result<Vec<Stream>, StartError> {
+pub fn start_system(tx: Sender<Ev>, clock: Clock, source: SystemAudio) -> Result<Vec<Stream>, StartError> {
+    match source {
+        SystemAudio::Off => return Ok(Vec::new()),
+        SystemAudio::Window(hwnd, pid) => {
+            // Never fall back to device-wide audio for a restricted recording.
+            if pid == 0 || window_pid(hwnd) != pid { return Err(StartError::NoDevice); }
+            return start_output(0, None, Some(pid), tx, clock).map(|s| vec![s]);
+        }
+        SystemAudio::All => {}
+    }
     if std::env::var("YOGURT_AUDIO_LOOPBACK").as_deref() == Ok("process") {
-        return start_output(0, None, true, tx, clock).map(|s| vec![s]);
+        return start_output(0, None, Some(0), tx, clock).map(|s| vec![s]);
     }
     let ids = default_outputs();
     if ids.is_empty() {
@@ -367,7 +391,7 @@ pub fn start_system(tx: Sender<Ev>, clock: Clock) -> Result<Vec<Stream>, StartEr
     let mut last = StartError::NoDevice;
     for id in ids {
         // its place in the mix: only outputs that started count
-        match start_output(streams.len(), Some(id), false, tx.clone(), clock) {
+        match start_output(streams.len(), Some(id), None, tx.clone(), clock) {
             Ok(s) => streams.push(s),
             Err(e) => {
                 log(&format!("an output couldn't be recorded: {e:?}"));
@@ -383,14 +407,19 @@ pub fn start_system(tx: Sender<Ev>, clock: Clock) -> Result<Vec<Stream>, StartEr
 }
 
 /// One output's sound: the device with this ID (else the default output), or process loopback when asked for
-fn start_output(lane: usize, id: Option<String>, process: bool, tx: Sender<Ev>, clock: Clock) -> Result<Stream, StartError> {
+fn start_output(lane: usize, id: Option<String>, process: Option<u32>, tx: Sender<Ev>, clock: Clock) -> Result<Stream, StartError> {
     let lost_tx = tx.clone();
     let mut gap = GapFiller::new(clock.now_ms());
     spawn(
         move || {
-            let parent = if process { parent_pid() } else { 0 };
+            if let Some(pid) = process.filter(|pid| *pid != 0) {
+                let client = process_loopback(pid, true).map_err(start_error)?;
+                let channels = initialize(&client, true).map_err(start_error)?;
+                return Ok((client, channels, true));
+            }
+            let parent = if process == Some(0) { parent_pid() } else { 0 };
             if parent != 0 {
-                match process_loopback(parent) {
+                match process_loopback(parent, false) {
                     Ok(client) => match initialize(&client, true) {
                         Ok(ch) => {
                             log("system audio: every app except Yogurt");
@@ -483,14 +512,15 @@ struct BlobVariant {
     data: *const std::ffi::c_void,
 }
 
-fn process_loopback(pid: u32) -> WinResult<IAudioClient> {
+fn process_loopback(pid: u32, include: bool) -> WinResult<IAudioClient> {
     unsafe {
         let params = AUDIOCLIENT_ACTIVATION_PARAMS {
             ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
             Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
                 ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
                     TargetProcessId: pid,
-                    ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+                    ProcessLoopbackMode: if include { PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE }
+                        else { PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE },
                 },
             },
         };

@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
@@ -10,6 +10,7 @@ test('records a window with live text, then plays the indexed video with caption
     args: [join(import.meta.dirname, '../out/main/index.js')],
     env: { ...process.env, YOGURT_USER_DATA: profile, YOGURT_FAKE: '1' },
   })
+  let closed = false
   try {
     const page = await app.firstWindow()
     await page.evaluate(() => {
@@ -76,7 +77,8 @@ test('records a window with live text, then plays the indexed video with caption
     await expect(audio).not.toHaveAttribute('data-played-preview', 'true')
     await page.getByTestId('transcript-review-listen').first().click()
     await expect(audio).toHaveAttribute('data-played-preview', 'true')
-    await expect.poll(() => audio.evaluate(node => (node as HTMLAudioElement).paused)).toBe(true)
+    await expect.poll(() => audio.evaluate(node => (node as HTMLAudioElement).paused),
+      { timeout: endMs! - startMs + 3000, intervals: [100, 200] }).toBe(true)
     expect(await audio.evaluate(node => (node as HTMLAudioElement).currentTime)).toBeCloseTo(endMs! / 1000, 1)
     await page.getByTestId('transcript-review-toggle').click()
     await open.click()
@@ -92,6 +94,38 @@ test('records a window with live text, then plays the indexed video with caption
     await expect.poll(() => video.evaluate(element => { const v = element as HTMLVideoElement; return !v.seeking && Math.abs(v.currentTime - v.duration / 2) < 0.2 })).toBe(true)
     await video.evaluate(element => (element as HTMLVideoElement).play())
     await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+    await app.close()
+    closed = true
+    const dir = join(recordings, readdirSync(recordings)[0])
+    renameSync(join(dir, 'screen.webm'), join(dir, 'screen.webm.part'))
+    const restart = await electron.launch({ args: [join(import.meta.dirname, '../out/main/index.js')],
+      env: { ...process.env, YOGURT_USER_DATA: profile, YOGURT_FAKE: '1' } })
+    try {
+      await restart.firstWindow()
+      await expect.poll(() => readdirSync(dir)).toContain('screen.webm')
+      expect(readdirSync(dir)).not.toContain('screen.webm.part')
+    } finally { await restart.close() }
+  } finally {
+    if (!closed) await app.close()
+    rmSync(profile, { recursive: true, force: true })
+  }
+})
+
+test('opens the workspace and saves audio during model setup', { tag: '@windows' }, async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'yogurt-record-early-'))
+  const app = await electron.launch({ args: [join(import.meta.dirname, '../out/main/index.js')],
+    env: { ...process.env, YOGURT_USER_DATA: profile, YOGURT_FAKE: '1', YOGURT_FAKE_STEP_MS: '60000' } })
+  try {
+    const page = await app.firstWindow()
+    await page.getByTestId('setup-enter').click()
+    await expect(page.getByTestId('workspace-model-progress')).toBeVisible()
+    await page.getByTestId('recording-choices').click()
+    await page.getByTestId('recording-unattached').click()
+    await expect(page.getByTestId('note-stop')).toBeVisible()
+    const root = join(profile, 'meetings')
+    await expect.poll(() => readdirSync(root).length).toBeGreaterThan(0)
+    await page.getByTestId('note-stop').click()
+    await expect.poll(() => readdirSync(join(root, readdirSync(root)[0])).some(name => name.endsWith('.wav'))).toBe(true)
   } finally {
     await app.close()
     rmSync(profile, { recursive: true, force: true })

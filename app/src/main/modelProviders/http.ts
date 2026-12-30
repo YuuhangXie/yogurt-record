@@ -30,7 +30,8 @@ export async function providerJson(model: ExternalModel, path: string, payload: 
 
 export function isDashScopeNoWords(payload: unknown) {
   const error = payload as { code?: unknown; message?: unknown } | null | undefined
-  return error?.code === 'CLIENT_ERROR' && error.message === 'ASR_RESPONSE_HAVE_NO_WORDS'
+  return error?.code === 'ASR_RESPONSE_HAVE_NO_WORDS'
+    || (error?.code === 'CLIENT_ERROR' && error.message === 'ASR_RESPONSE_HAVE_NO_WORDS')
 }
 
 /** DashScope may return JSON even when SSE is requested. Do not buffer a stream into a single JSON body. */

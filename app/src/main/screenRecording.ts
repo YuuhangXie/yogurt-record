@@ -5,6 +5,9 @@ import { join } from 'node:path'
 import { isId } from './ipcArgs'
 import { SCREEN_FRAMES, SCREEN_PARTIAL, SCREEN_RECORDING, type ScreenRecordingState } from '../shared/screenRecording'
 import { prepareScreenPlayback } from './screenPlayback'
+import { screenAudio, supportsAppAudio, type RecordingAudio } from './screenAudio'
+import type { ScreenAudio } from '../shared/screenRecording'
+import { audioHelperPath } from './capture'
 
 type Capture = {
   id: string; handle: FileHandle; dir: string; bytes: number; frames: number; lastFrame: number; frameInterval: number
@@ -17,12 +20,13 @@ export function hookScreenRecording(d: {
   known: (id: string) => boolean
   recording: () => boolean
   openWindow: () => void
-  start: (folderId?: string) => Promise<string | null>
+  start: (folderId?: string, audio?: RecordingAudio) => Promise<string | null>
   changed: () => void
   fake?: boolean
 }) {
   let sources = new Map<string, DesktopCapturerSource>()
   let selected: DesktopCapturerSource | undefined
+  let audio: RecordingAudio | undefined
   let granted = false, starting = false, sourceRequest = 0
   let openRequested = false
   let capture: Capture | undefined
@@ -58,13 +62,24 @@ export function hookScreenRecording(d: {
       : await desktopCapturer.getSources({ types: [kind], thumbnailSize: { width: 320, height: 180 } })
     if (request !== sourceRequest) return []
     sources = new Map(list.map(source => [source.id, source]))
-    return list.map(source => ({ id: source.id, name: source.name, thumbnail: source.thumbnail?.toDataURL() ?? '' }))
+    return list.map(source => ({ id: source.id, name: source.name, appAudio: kind === 'window' && supportsAppAudio(), thumbnail: source.thumbnail?.toDataURL() ?? '' }))
   })
-  ipcMain.handle('screen-recording:select', (e, id: unknown) => {
+  ipcMain.handle('screen-recording:select', async (e, id: unknown, choice?: ScreenAudio) => {
     if (!trusted(e) || d.recording() || typeof id !== 'string') return false
-    selected = sources.get(id)
-    granted = !!selected && d.fake === true
-    return !!selected
+    const request = ++sourceRequest
+    selected = undefined
+    granted = false
+    audio = undefined
+    const source = sources.get(id)
+    if (!source) return false
+    if (choice !== undefined) {
+      const config = await screenAudio(source.id, choice, audioHelperPath())
+      if (!config || request !== sourceRequest || d.recording()) return false
+      audio = config
+    }
+    selected = source
+    granted = d.fake === true
+    return true
   })
   ipcMain.handle('screen-recording:begin', async (e, folder: unknown) => {
     if (!trusted(e) || !granted || starting || capture || d.recording()) return null
@@ -73,7 +88,7 @@ export function hookScreenRecording(d: {
     sources.clear()
     starting = true
     try {
-      const id = await d.start(isId(folder) ? folder : undefined)
+      const id = await d.start(isId(folder) ? folder : undefined, audio)
       if (!id) return null
       const dir = d.dir(id)
       await mkdir(dir, { recursive: true })

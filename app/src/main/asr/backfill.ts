@@ -38,19 +38,22 @@ export async function feedRecording(p: {
   const max = p.maxBacklogMs ?? MAX_BACKLOG_MS
   const wait = p.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const feeds = (Object.entries(p.tracks) as Array<[Track, AsyncIterable<Float32Array>]>).map(([track, src]) => ({ track, it: pieces(src), ms: 0, done: false }))
-  while (feeds.some((f) => !f.done)) {
-    if (p.stopped?.()) break
-    // the track that is furthest behind goes next
-    const f = feeds.filter((x) => !x.done).reduce((a, b) => (b.ms < a.ms ? b : a))
-    const r = await f.it.next()
-    if (r.done) { f.done = true; continue }
-    while (p.backlogMs() > max && !p.stopped?.()) await wait(250)
-    if (p.stopped?.()) break
-    const skip = Math.min(r.value.length, Math.max(0, Math.ceil(((p.fromMs?.[f.track] ?? 0) - f.ms) * 16)))
-    if (skip < r.value.length) p.push(f.track, f.ms + skip / 16, r.value.subarray(skip))
-    f.ms += r.value.length / 16
+  try {
+    while (feeds.some((f) => !f.done)) {
+      if (p.stopped?.()) break
+      // the track that is furthest behind goes next
+      const f = feeds.filter((x) => !x.done).reduce((a, b) => (b.ms < a.ms ? b : a))
+      const r = await f.it.next()
+      if (r.done) { f.done = true; continue }
+      while (p.backlogMs() > max && !p.stopped?.()) await wait(250)
+      if (p.stopped?.()) break
+      const skip = Math.min(r.value.length, Math.max(0, Math.ceil(((p.fromMs?.[f.track] ?? 0) - f.ms) * 16)))
+      if (skip < r.value.length) p.push(f.track, f.ms + skip / 16, r.value.subarray(skip))
+      f.ms += r.value.length / 16
+    }
+  } finally {
+    await Promise.all(feeds.map(f => f.it.return(undefined)))
   }
-  for (const f of feeds) await f.it.return(undefined)
   return Math.max(0, ...feeds.map((f) => f.ms))
 }
 

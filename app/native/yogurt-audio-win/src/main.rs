@@ -2,7 +2,7 @@
 // (WASAPI shared mode, no communications role, so the call app keeps its mic as it was) and the computer's sound
 // (the default output, plus the default communication device when it differs, where Teams plays calls (#167); process
 // loopback, every app except Yogurt, on YOGURT_AUDIO_LOOPBACK=process: it missed Teams, #35).
-//   yogurt-audio record --dir DIR [--part N --start-ms X] [--mic-muted] [--mic ID] [--speech LOCALE]
+//   yogurt-audio record --dir DIR [--part N --start-ms X] [--mic-muted] [--system-audio off|HWND:PID] [--mic ID] [--speech LOCALE]
 //   yogurt-audio join --dir DIR | inspect --dir DIR | mic-devices | speech-locales | speech-install LOCALE
 // Writes DIR/me.ogg and DIR/them.ogg (Opus 20 kb/s mono, 48 kHz), a page a second so a crash keeps what was recorded.
 // A restart after a crash is part N: DIR/me.N.ogg and DIR/them.N.ogg, whose file time starts at X; join stitches them.
@@ -53,6 +53,11 @@ fn main() {
         "speech-locales" => println!("{{\"available\":false,\"supported\":[],\"installed\":[]}}"),
         "speech-install" => println!("{{\"installed\":false}}"),
         "mic-devices" => mic_devices(),
+        #[cfg(windows)]
+        "window-pid" => {
+            let hwnd = args.get(2).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+            println!("{}", win::window_pid(hwnd));
+        }
         "writer-probe" => writer_probe(&args),
         "decode" if args.len() >= 3 => decode(&args[2]),
         "record" | "join" | "inspect" | "compact" if args.len() >= 4 => {
@@ -106,7 +111,18 @@ fn record(args: &[String], dir: &Path) {
     }
     #[cfg(windows)]
     {
-        let o = record::Options { part, start_ms, mic_muted: args.iter().any(|a| a == "--mic-muted"), mic: arg_value(args, "--mic"), speech: arg_value(args, "--speech").is_some() };
+        let system = match arg_value(args, "--system-audio") {
+            None if !args.iter().any(|a| a == "--system-audio") => win::SystemAudio::All,
+            Some(s) if s == "off" => win::SystemAudio::Off,
+            Some(s) => {
+                let Some((hwnd, pid)) = s.split_once(':') else { fail(USAGE) };
+                let (Ok(hwnd), Ok(pid)) = (hwnd.parse::<usize>(), pid.parse::<u32>()) else { fail(USAGE) };
+                if hwnd == 0 || pid == 0 { fail(USAGE) }
+                win::SystemAudio::Window(hwnd, pid)
+            }
+            None => fail(USAGE),
+        };
+        let o = record::Options { part, start_ms, system, mic_muted: args.iter().any(|a| a == "--mic-muted"), mic: arg_value(args, "--mic"), speech: arg_value(args, "--speech").is_some() };
         std::process::exit(record::run(dir, o));
     }
     #[cfg(not(windows))]

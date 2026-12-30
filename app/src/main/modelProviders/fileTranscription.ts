@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { openAsBlob } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { Track } from '../capture'
 import type { Segment } from '../store'
-import { withoutTranscriptCopies } from '../../shared/transcriptCopies'
+import { feedRecording } from '../asr/backfill'
+import { EchoDetector } from '../asr/echoDetect'
+import { isDashScopeNoWords } from './http'
+import { externalTranscript, finishExternalTranscript } from './transcription'
 import { ProviderError, type ExternalModel } from './preferences'
 
 const API = '/api/v1'
@@ -23,10 +27,16 @@ function httpsUrl(value: unknown): URL {
   return url
 }
 
-async function request(fetcher: typeof fetch, signal: AbortSignal, url: URL, init?: RequestInit) {
+async function request(fetcher: typeof fetch, signal: AbortSignal, url: URL, init?: RequestInit, asr = false) {
   let reply: Response
   try { reply = await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(300_000)]) }) }
   catch { signal.throwIfAborted(); throw new ProviderError('unreachable') }
+  if (asr && reply.status === 400) {
+    const error = await reply.json().catch(() => null)
+    signal.throwIfAborted()
+    if (isDashScopeNoWords(error)) return Response.json(error)
+    throw statusError(400)
+  }
   if (!reply.ok) { await reply.body?.cancel().catch(() => {}); throw statusError(reply.status) }
   return reply
 }
@@ -66,15 +76,21 @@ export async function transcribeFileUrl(model: ExternalModel, fileUrl: string, r
   const submit = await request(fetcher, signal, new URL(API + '/services/audio/asr/transcription', model.endpoint), {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'X-DashScope-Async': 'enable',
       ...(fileUrl.startsWith('oss://') ? { 'X-DashScope-OssResourceResolve': 'enable' } : {}) },
-    body: JSON.stringify({ model: model.fileModel, input: { file_urls: [fileUrl] }, parameters: { diarization_enabled: remote,
+    body: JSON.stringify({ model: model.fileModel, input: { file_urls: [fileUrl] }, parameters: { diarization_enabled: remote && count !== 1,
       ...(remote && count && count >= 2 && count <= 100 ? { speaker_count: count } : {}) } }),
-  })
-  const id = (await submit.json())?.output?.task_id
+  }, true)
+  const submission = await submit.json()
+  if (isDashScopeNoWords(submission) || isDashScopeNoWords(submission?.output)) return { transcripts: [] }
+  const id = submission?.output?.task_id
   if (typeof id !== 'string' || !/^[\w-]{1,100}$/.test(id)) throw new ProviderError('unsupported')
   const task = new URL(API + `/tasks/${id}`, model.endpoint)
   const job = AbortSignal.any([signal, AbortSignal.timeout(45 * 60 * 1000)])
   for (;;) {
-    const { output } = await (await request(fetcher, job, task, { headers })).json()
+    const response = await (await request(fetcher, job, task, { headers }, true)).json()
+    const output = response?.output
+    // One file per job. Only the exact no-speech condition is a successful empty track.
+    if (isDashScopeNoWords(response) || isDashScopeNoWords(output) ||
+        (output?.results?.length === 1 && isDashScopeNoWords(output.results[0]))) return { transcripts: [] }
     if (output?.task_status === 'SUCCEEDED') {
       const item = output.results?.find((entry: { subtask_status?: string }) => entry?.subtask_status === 'SUCCEEDED')
       return (await request(fetcher, job, httpsUrl(item?.transcription_url))).json()
@@ -84,26 +100,75 @@ export async function transcribeFileUrl(model: ExternalModel, fileUrl: string, r
   }
 }
 
-export async function longTranscript(id: string, model: ExternalModel, files: Partial<Record<Track, string>>, count: number | null | undefined,
-  signal: AbortSignal, fetched?: (lines: Omit<Segment, 'id'>[]) => void) {
-  const lines: Omit<Segment, 'id'>[] = []
-  const speakers = new Map<string | number, string>()
-  const separateTracks = !!files.me && !!files.them
-  for (const track of ['them', 'me'] as const) {
-    const file = files[track]
-    if (!file) continue
+type Line = Omit<Segment, 'id'>
+type Decode = (file: string) => AsyncIterable<Float32Array>
+
+// One interrupted meeting, in memory only. Never reuse a completed track for a
+// different recording, configuration or file revision. Keep no keys or audio.
+let retry: { key: string; lines: Line[] } | undefined
+
+async function fileLines(id: string, model: ExternalModel, track: Track, file: string, count: number | undefined,
+  signal: AbortSignal, decode: Decode, preview: (lines: Line[]) => void): Promise<Line[]> {
+  let result: FileResult
+  try {
     const url = await temporaryAudio(model, await openAsBlob(file), extname(file), signal)
-    const result = await transcribeFileUrl(model, url, track === 'them', separateTracks ? undefined : count ?? undefined, signal)
-    if (!Array.isArray(result.transcripts)) throw new ProviderError('unsupported')
-    let previousStart = -1
-    for (const sentence of result.transcripts.flatMap(t => t.sentences ?? []).sort((a, b) => (a.begin_time ?? 0) - (b.begin_time ?? 0))) {
-      const { begin_time, end_time, text, speaker_id } = sentence
-      if (typeof begin_time !== 'number' || typeof end_time !== 'number' || !Number.isFinite(begin_time) || !Number.isFinite(end_time) || begin_time < 0 || end_time <= begin_time || !text?.trim()) continue
-      if (track === 'them' && speaker_id != null && !speakers.has(speaker_id)) speakers.set(speaker_id, `Speaker ${speakers.size + 1}`)
-      const startMs = previousStart = Math.max(previousStart + 1, Math.round(begin_time))
-      lines.push({ meetingId: id, track, startMs, endMs: Math.max(startMs + 1, Math.round(end_time)), text, speaker: track === 'me' ? 'me' : speaker_id == null ? null : speakers.get(speaker_id)! })
-    }
-    fetched?.(withoutTranscriptCopies([...lines].sort((a, b) => a.startMs - b.startMs)))
+    result = await transcribeFileUrl(model, url, track === 'them', count, signal)
+  } catch (error) {
+    signal.throwIfAborted()
+    if (!(error instanceof ProviderError) || ![400, 404, 405, 413, 422].includes(error.status ?? 0)) throw error
+    // A rejected file format/size should never make us re-upload the other track.
+    return externalTranscript(id, { [track]: decode(file) }, model, signal, preview)
   }
-  return withoutTranscriptCopies(lines.sort((a, b) => a.startMs - b.startMs))
+  if (!Array.isArray(result.transcripts)) throw new ProviderError('unsupported')
+  const speakers = new Map<string | number, string>()
+  const lines: Line[] = []
+  for (const sentence of result.transcripts.flatMap(t => t.sentences ?? [])) {
+    const { begin_time, end_time, text, speaker_id } = sentence
+    if (typeof begin_time !== 'number' || typeof end_time !== 'number' || !Number.isFinite(begin_time) || !Number.isFinite(end_time) || begin_time < 0 || end_time <= begin_time || !text?.trim()) continue
+    if (track === 'them' && speaker_id != null && !speakers.has(speaker_id)) speakers.set(speaker_id, `Speaker ${speakers.size + 1}`)
+    const speaker = track === 'me' ? 'me' : count === 1 ? 'Speaker 1' : speaker_id == null ? null : speakers.get(speaker_id)!
+    lines.push({ meetingId: id, track, startMs: Math.round(begin_time), endMs: Math.round(end_time), text, speaker })
+  }
+  return lines
+}
+
+export async function longTranscript(id: string, model: ExternalModel, files: Partial<Record<Track, string>>, count: number | null | undefined,
+  signal: AbortSignal, fetched: ((lines: Line[]) => void) | undefined, decode: Decode) {
+  const echo = new EchoDetector()
+  const active = new Set<Track>()
+  // A muted Windows mic can have an entire padded Opus file. Inspect both
+  // tracks in bounded, aligned blocks before deciding who the hint refers to.
+  const tracks: Partial<Record<Track, AsyncIterable<Float32Array>>> = {}
+  for (const track of ['them', 'me'] as const) {
+    if (files[track]) tracks[track] = decode(files[track])
+  }
+  await feedRecording({
+    tracks, backlogMs: () => 0, stopped: () => signal.aborted,
+    push(track, ms, samples) {
+      if (!active.has(track) && samples.some(x => Math.abs(x) > 1e-6)) active.add(track)
+      if (files.me && files.them) echo.push(track, ms, samples)
+    },
+  })
+  signal.throwIfAborted()
+  const remoteCount = count && count > Number(active.has('me')) ? count - Number(active.has('me')) : undefined
+  const lines: Line[] = []
+  const finish = (extra: Line[] = []) => finishExternalTranscript([...lines, ...extra].map(line => ({ ...line })), echo)
+  if (active.has('them')) {
+    const file = files.them!
+    const info = await stat(file)
+    const key = JSON.stringify([id, file, info.size, info.mtimeMs, info.ctimeMs, new URL(model.endpoint).origin, model.fileModel, model.model, remoteCount])
+    if (retry?.key !== key) retry = undefined
+    const remote = retry?.lines ?? await fileLines(id, model, 'them', file, remoteCount, signal, decode, partial => fetched?.(finish(partial)))
+    if (active.has('me')) retry = { key, lines: remote }
+    lines.push(...remote)
+    fetched?.(finish())
+  }
+  if (active.has('me')) {
+    signal.throwIfAborted()
+    const mic = await fileLines(id, model, 'me', files.me!, undefined, signal, decode, partial => fetched?.(finish(partial)))
+    lines.push(...mic)
+  }
+  signal.throwIfAborted()
+  retry = undefined
+  return finish()
 }

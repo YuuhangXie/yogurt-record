@@ -55,6 +55,8 @@ export type ParakeetDeps = {
   measure?(modelPath: string): Promise<number | null>
   /** a bigger whisper is wanted too: a language Parakeet doesn't cover was heard in a meeting, or is the computer's own */
   wantsWhisper(): boolean
+  /** Start with multilingual ASR when the user's language requires it. */
+  preferWhisper?(): boolean
   /** nothing is being recorded or transcribed: timing a model now disturbs no meeting (left out: always) */
   quiet?(): boolean
   /** how often to look again while waiting for quiet (tests: at once) */
@@ -355,7 +357,8 @@ export class SetupController {
       const macHas = !speed && pk ? [asr.model, ...(asr.fallback ? [asr.fallback] : [])].map(asrItem).find(here) : undefined
       const existing = speed ? !!keep && here(asrItem(keep)) : !!macHas
       // nothing here yet: Parakeet and the small whisper are the first download, and (Windows and Linux) Parakeet is timed
-      const pkFirst = !!pk && !existing
+      const preferWhisper = pk?.deps.preferWhisper?.() === true
+      const pkFirst = !!pk && !existing && !preferWhisper
       let how: Pick<Installed, 'asrCpu' | 'asrAfterMeeting'> = keep ? { ...(known?.cpu ? { asrCpu: true } : {}), ...(known?.afterMeeting ? { asrAfterMeeting: true } : {}) } : {}
       const keepMulti = keep && known?.multi && candidates.find((a) => a.id === known.multi!.model)
       let multi: Pick<Installed, 'asrMulti' | 'asrMultiCpu'> = {}
@@ -459,7 +462,7 @@ export class SetupController {
       }
       this.set({ phase: 'ready', fraction: 1, notesUpgradeBytes: bigger?.bytes, notesUpgradeSkipped: skipped, notesUpgradeInstalled: hasUpgrade })
       this.startNotes(starterItem, embedItem)
-      if (pk) this.startSpeech({ pk, existing, speed, key, pkRtf, whisperTimed, candidates, asrItem, hw, big: asrItem(asr.model) })
+      if (pk && (!preferWhisper || here(pk.item))) this.startSpeech({ pk, existing, speed, key, pkRtf, whisperTimed, candidates, asrItem, hw, big: asrItem(asr.model) })
     } catch (err) {
       console.error('setup failed', err)
       this.set({ phase: 'error', fraction: this._state.fraction, message: friendly(err) })

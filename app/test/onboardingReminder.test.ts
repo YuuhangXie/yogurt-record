@@ -7,7 +7,7 @@ it('shows a plain notification on the recording reminders step', () => {
   const html = renderToStaticMarkup(createElement(Onboarding, {
     state: { phase: 'ready', fraction: 1 },
     plan: { intro: false, steps: [{ kind: 'notifications', status: 'unknown' }] },
-    onDone: () => {},
+    onDone: () => {}, onEnter: () => {},
   }))
 
   expect(html).toContain('data-testid="notice-art"')

@@ -19,9 +19,10 @@ import { FinishSetup } from './FinishSetup'
 import { NotesSetup } from './NotesSetup'
 import { CornerMenu } from './CornerMenu'
 
-export function Workspace({ route, meeting, folders, go, back, forward, search, shortcuts, dismissDialogs, collapsed, sidebarMotion, toggleSidebar, settingsSidebar, children }: {
+export function Workspace({ route, pendingSetup, meeting, folders, go, back, forward, search, shortcuts, dismissDialogs, collapsed, sidebarMotion, toggleSidebar, settingsSidebar, children }: {
   meeting?: Pick<MeetingView, 'id' | 'title'>
   folders?: Folder[]
+  pendingSetup?: import('../../../shared/types').SetupState
   settingsSidebar?: ReactNode
   route: string; go: (route: string) => void; back?: () => void; forward?: () => void; search: () => void; shortcuts: () => void; children: ReactNode
   /** closes Search and Keyboard shortcuts */
@@ -114,6 +115,12 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
           </div>
         )}
         <div className="workspace-sidebar-footer">
+          {pendingSetup && <div className="settings-description px-3 py-2" data-testid="workspace-model-progress" role="status">
+            {pendingSetup.phase === 'error' ? <>
+              {t('Local speech model unavailable. Recording is still available.')}
+              <button className="workspace-button mt-1" onClick={() => void window.yogurt.setup.retry()}>{t('Try again')}</button>
+            </> : <>{t('Preparing local transcription')} {Math.floor(pendingSetup.fraction * 100)}%</>}
+          </div>}
           {!settingsSidebar && <Announcements covered={setupOpen || recording?.kind === 'recording'} />}
           {!settingsSidebar && <FinishSetup onOpenChange={setSetupOpen} />}
           <CornerMenu visible={sidebarVisible} section={section} recording={recording?.kind === 'recording'} go={navigate} shortcuts={shortcuts} />

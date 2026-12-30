@@ -201,7 +201,18 @@ export class Watcher {
     if (r.stopped) return
     // Tencent can replace the meeting window with a floating toolbar while sharing.
     // The room signal is suitable for an offer, but its loss does not mean the call ended.
-    if (m.app === TENCENT_MEETING) return
+    if (m.app === TENCENT_MEETING) {
+      const gone = this.tencentAbsentAt != null && now - Math.max(this.tencentAbsentAt, m.startedAt) >= 30_000
+      const ask = gone && (this.d.silentMs?.() ?? 0) >= 15_000
+      if (ask && this.shown !== 'stop' && now >= r.snoozeUntil) {
+        this.shown = 'stop'
+        this.d.askStop(m)
+      } else if (!ask && this.shown === 'stop') {
+        this.shown = null
+        this.d.hide()
+      }
+      return
+    }
     const onMic = !!m.app && s.micApps.some((a) => { const n = callAppName(a.bundleId, s.runningApps); return n && n === m.app })
     if (onMic) r.seen = true
     // Without a bound call app there is no mic-loss evidence to ask about.

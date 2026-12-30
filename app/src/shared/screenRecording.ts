@@ -4,13 +4,14 @@ export const SCREEN_PARTIAL = 'screen.webm.part'
 export const SCREEN_FRAMES = 'screen-frames'
 
 export type ScreenSourceKind = 'screen' | 'window'
-export type ScreenSource = { id: string; name: string; thumbnail: string }
+export type ScreenAudio = { mode: 'all' | 'off' | 'app'; microphone: boolean }
+export type ScreenSource = { appAudio?: boolean; id: string; name: string; thumbnail: string }
 export type ScreenRecordingState = { id: string; state: 'pause' | 'resume' | 'stop' }
 export type ScreenRecordingApi = {
   takeOpenRequest(): Promise<boolean>
   onOpenRequest(cb: () => void): () => void
   sources(kind: ScreenSourceKind): Promise<ScreenSource[]>
-  select(id: string): Promise<boolean>
+  select(id: string, audio?: ScreenAudio): Promise<boolean>
   begin(folderId?: string): Promise<string | null>
   append(id: string, bytes: ArrayBuffer): Promise<void>
   frame(id: string, at: number, bytes: ArrayBuffer): Promise<void>
