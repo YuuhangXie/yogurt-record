@@ -73,7 +73,9 @@ Configure signing credentials before distributing notarized Mac packages and sig
 | Apple Silicon macOS | Secrets `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID` |
 | Windows x64 | Variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `WINDOWS_PUBLISHER_NAME`, `WINDOWS_CERT_PROFILE`, `WINDOWS_SIGNING_ACCOUNT`, and `WINDOWS_SIGNING_ENDPOINT` |
 
-Put signing configuration in the `release-signing` environment when the repository plan supports it. The Apple credentials can also be set as repository Actions secrets. Use a **Developer ID Application** certificate and export it with its private key as a password-protected `.p12`.
+Restrict the `release-signing` environment to release tags (`v*`). Store all five Apple secrets in that environment. Export a **Developer ID Application** certificate with its private key as a password-protected `.p12` and store its Base64 encoding and password separately. Use an Apple Account app-specific password for notarization. Keep the Apple Account login password out of Actions.
+
+CI checks the app and DMG against the configured Apple team and requires the hardened runtime on the app. It verifies the stapled tickets and Gatekeeper assessments for both packages. Signing credentials are scoped to the packaging step. The installed app, engine smoke tests and update feed signing use no Apple credentials.
 
 Set `YOGURT_NOTARIZE_MAC_STABLE=true` for Apple signing and notarization of stable packages. The older `YOGURT_INCLUDE_MAC_STABLE=true` also requests notarization if the new setting is absent. Use `YOGURT_NOTARIZE_MAC_PRERELEASES=true` for beta tags. Without notarization, macOS builds use an ad-hoc signature and may require first-launch approval. Both modes verify the app and disk image and sign Sparkle updates.
 

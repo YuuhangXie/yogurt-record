@@ -24,7 +24,7 @@ Our conversations should be our own business. Good notes shouldn't need third-pa
 | Desktop | Installer | First run |
 | --- | --- | --- |
 | Windows x64 | [Download the EXE](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/Yogurt-windows-x64.exe) | Choose the app and model folders. Windows may show an unknown publisher warning. |
-| macOS Apple Silicon | [Download the DMG](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/Yogurt-mac-arm64.dmg) | Drag Yogurt Record to Applications. The current build uses an ad-hoc signature and has no Apple notarization. |
+| macOS Apple Silicon | [Download the DMG](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/Yogurt-mac-arm64.dmg) | Drag Yogurt Record to Applications and open it from there. Check the release notes for Apple notarization status. |
 | Linux x86_64 | [Download the AppImage](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/Yogurt-linux-x86_64.AppImage) | Run `chmod +x Yogurt-linux-x86_64.AppImage` and start the file from a writable folder. |
 
 Check the installer against [SHA256SUMS.txt](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/SHA256SUMS.txt). The [signed manifest](https://github.com/YuuhangXie/yogurt-record/releases/latest/download/update-manifest.json) covers the same files. [GitHub Releases](https://github.com/YuuhangXie/yogurt-record/releases) lists beta versions as **Pre-release**. [On-demand builds](https://github.com/YuuhangXie/yogurt-record/actions/workflows/preview.yml) produce all three installers with update checks disabled.

@@ -125,7 +125,11 @@ jobs:
             options=()
             notes="Windows x64 · macOS Apple Silicon · Linux x86_64 AppImage"
             if [ "$SIGN_WINDOWS" = false ]; then notes+=$'\n\nWindows has no publisher signature.'; fi
-            if [ "$NOTARIZE_MAC" = false ]; then notes+=$'\n\nmacOS uses an ad-hoc signature without Apple notarization.'; fi
+            if [ "$NOTARIZE_MAC" = true ]; then
+              notes+=$'\n\nThe macOS app and DMG are signed with Developer ID and notarized by Apple.'
+            else
+              notes+=$'\n\nmacOS uses an ad-hoc signature without Apple notarization.'
+            fi
             if [ "$BETA" = true ]; then options+=(--prerelease); fi
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --notes "$notes" --title "Yogurt Record ${RELEASE_TAG#v}" "${options[@]}"
           fi

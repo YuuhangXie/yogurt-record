@@ -22,6 +22,7 @@ on:
         type: boolean
         default: false
     secrets:
+      # The tagged release reads these from the mac job's environment.
       MAC_CERT_P12_BASE64:
         required: false
       MAC_CERT_PASSWORD:
@@ -58,6 +59,9 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     environment: ${{ inputs.notarize_mac && 'release-signing' || 'preview-build' }}
+    env:
+      NATIVE_UPDATE: ${{ inputs.notarize_mac && !contains(github.ref_name, '-beta.') }}
+      PUBLISHED_BUILD: ${{ inputs.published_build == true }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -73,11 +77,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r typecheck && pnpm -r test
       - run: pnpm -C app build
-      - name: Package and verify
+      - name: Package macOS and notarize signed releases
         working-directory: app
         env:
-          NATIVE_UPDATE: ${{ inputs.notarize_mac && !contains(github.ref_name, '-beta.') }}
-          PUBLISHED_BUILD: ${{ inputs.published_build == true }}
           YOGURT_SPARKLE_BUILD: ${{ inputs.published_build && github.run_number || '' }}
           NOTARIZE_MAC: ${{ inputs.notarize_mac == true }}
           CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
@@ -86,6 +88,7 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          set -euo pipefail
           metadata=(-c.extraMetadata.yogurtPreview=true)
           if [ "$PUBLISHED_BUILD" = true ]; then metadata=(-c.extraMetadata.yogurtPublishedRelease=true); fi
           if [ "$NATIVE_UPDATE" = true ]; then metadata+=(-c.extraMetadata.yogurtNativeUpdate=true); fi
@@ -93,14 +96,28 @@ jobs:
             for key in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
               [ -n "${!key}" ] || { echo "::error::Missing release-signing credential $key"; exit 1; }
             done
+            [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::Invalid Apple team"; exit 1; }
             args=(--mac --arm64 --publish never)
             if [ "$PUBLISHED_BUILD" != true ]; then
               args=(--mac dmg --arm64 --publish never)
             fi
             pnpm exec electron-builder "${args[@]}" "${metadata[@]}" -c.forceCodeSigning=true -c.mac.notarize=true
+            unset CSC_LINK CSC_KEY_PASSWORD
+            for item in "dist/mac-arm64/Yogurt Record.app" dist/Yogurt-mac-arm64.dmg; do
+              codesign --verify --strict "$item"
+              info=$(codesign -dvvv "$item" 2>&1)
+              grep -q '^Authority=Developer ID Application:' <<< "$info" || { echo "::error::Wrong certificate type for $item"; exit 1; }
+              grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<< "$info" || { echo "::error::Wrong signing team for $item"; exit 1; }
+              if [[ "$item" == *.app ]]; then
+                grep -q '^CodeDirectory .*flags=.*runtime' <<< "$info" || { echo "::error::Hardened runtime missing"; exit 1; }
+              fi
+            done
             xcrun stapler validate "dist/mac-arm64/Yogurt Record.app"
             spctl --assess --type execute --verbose=2 "dist/mac-arm64/Yogurt Record.app"
-            xcrun notarytool submit dist/Yogurt-mac-arm64.dmg --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+            receipt=$(xcrun notarytool submit dist/Yogurt-mac-arm64.dmg --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --output-format json)
+            unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            jq '{id, status}' <<< "$receipt"
+            jq -e '.status == "Accepted"' <<< "$receipt" >/dev/null || { echo "::error::Apple did not accept the disk image"; exit 1; }
             xcrun stapler staple dist/Yogurt-mac-arm64.dmg
             xcrun stapler validate dist/Yogurt-mac-arm64.dmg
             spctl --assess --type open --context context:primary-signature --verbose=2 dist/Yogurt-mac-arm64.dmg
@@ -112,6 +129,9 @@ jobs:
             if [ "$PUBLISHED_BUILD" = true ]; then targets+=(zip); fi
             pnpm exec electron-builder --mac "${targets[@]}" --arm64 --publish never "${metadata[@]}" -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false
           fi
+      - name: Verify macOS package and run engine checks
+        working-directory: app
+        run: |
           codesign --verify --deep --strict "dist/mac-arm64/Yogurt Record.app"
           hdiutil verify dist/Yogurt-mac-arm64.dmg
           node scripts/mac-uuid.cjs "dist/mac-arm64/Yogurt Record.app"
