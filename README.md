@@ -88,6 +88,8 @@ Set an external Qwen endpoint and API key in **Settings → Recording → Model 
 
 In **Settings → Recording & Notes → Model providers**, you can choose a local model or an external API separately for transcription, summaries and Ask. All three start locally. External transcription uses a Qwen speech endpoint and shows results as they arrive. External summaries send the transcript and notes to your OpenAI-compatible endpoint. External Ask sends the question, recent conversation and relevant meeting content to the selected endpoint when you ask. Search stays on your computer. Your selection is saved across restarts.
 
+Yogurt Record keeps thinking enabled for DeepSeek V4 on the official API. Reasoning and the final answer share an output limit. If a reasoning request reaches that limit, the app can retry that step once with more room, using the same model and endpoint. The provider may bill both requests. Only the final answer is shown and saved. If you see an output limit error, retry from the summary tab. You can reuse the transcript.
+
 When uploading a recording, you can enter the expected speaker count. Open **Speaker groups** in the transcript toolbar to compare expected and detected groups. Click a speaker label to rename the group or merge it into another speaker. Use the pencil beside a line to correct its text or change that line’s speaker.
 
 <details><summary>Where your meetings, recordings, settings and models are stored</summary>

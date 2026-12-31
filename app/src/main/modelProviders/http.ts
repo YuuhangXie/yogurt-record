@@ -1,8 +1,8 @@
 import type { ExternalModel } from './preferences'
 import { ProviderError } from './preferences'
 
-async function requestProvider(model: ExternalModel, path: string, payload: unknown, signal?: AbortSignal, headers?: Record<string, string>, fetcher = fetch) {
-  const timeout = AbortSignal.timeout(90_000)
+async function requestProvider(model: ExternalModel, path: string, payload: unknown, signal?: AbortSignal, headers?: Record<string, string>, fetcher = fetch, timeoutMs = 90_000) {
+  const timeout = AbortSignal.timeout(timeoutMs)
   try {
     return await fetcher(model.endpoint.endsWith(path) ? model.endpoint : `${model.endpoint}${path}`, {
       method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -22,10 +22,13 @@ async function requireProviderSuccess(response: Response) {
   }
 }
 
-export async function providerJson(model: ExternalModel, path: string, payload: unknown, signal?: AbortSignal, headers?: Record<string, string>, fetcher = fetch): Promise<unknown> {
-  const response = await requestProvider(model, path, payload, signal, headers, fetcher)
+export async function providerJson(model: ExternalModel, path: string, payload: unknown, signal?: AbortSignal, headers?: Record<string, string>, fetcher = fetch, timeoutMs?: number): Promise<unknown> {
+  const response = await requestProvider(model, path, payload, signal, headers, fetcher, timeoutMs)
   await requireProviderSuccess(response)
-  try { return await response.json() } catch { signal?.throwIfAborted(); throw new ProviderError('unsupported') }
+  try { return await response.json() } catch (e) {
+    signal?.throwIfAborted()
+    throw new ProviderError(e instanceof SyntaxError ? 'unsupported' : 'unreachable')
+  }
 }
 
 export function isDashScopeNoWords(payload: unknown) {

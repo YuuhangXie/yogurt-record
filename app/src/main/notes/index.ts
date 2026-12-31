@@ -4,6 +4,7 @@ import type { NotesModel } from './model'
 import type { NoteSaveResult, NoteSide, NoteStatus, NoteView } from '../../shared/types'
 import { cleanTitle, enhance, languageName, titlePrompt, type Llm, type PartSummary } from './enhance'
 import { meetingWords } from '../vocab'
+import { ProviderError } from '../modelProviders/preferences'
 import type { Queue } from './queue'
 
 /** The notes wait for the transcript and the names from the call, but never longer than this for the names */
@@ -55,7 +56,8 @@ export function hookNotes(p: {
   const stopped = new Set<string>()
   const stopping = new Map<string, Promise<void>>()
   const resuming = new Map<string, object>()
-  const live = new Map<string, { status: NoteStatus; draft: string; part?: { part: number; of: number }; step?: 'loading' }>()
+  type Details = Pick<NoteView, 'part' | 'step' | 'providerError'>
+  const live = new Map<string, { status: NoteStatus; draft: string } & Details>()
   /** a rewrite for new people, waiting for the changes to settle */
   const rewriteTimers = new Map<string, NodeJS.Timeout>()
   const rewriting = new Set<string>()
@@ -85,9 +87,9 @@ export function hookNotes(p: {
     const saved = edits.get(id)
     const saves = saved && Object.fromEntries(Object.entries(saved).map(([side, edit]) => [side, { revision: edit.revision, status: edit.status, ...(edit.reason ? { reason: edit.reason } : {}) }]))
     const membership = n.enhanced != null && !rewriteTimers.has(id) && !rewriting.has(id) ? changedMembership(id) : null
-    return { meetingId: id, mine: n.mine, enhanced: n.enhanced, edited: n.edited, status: l?.status ?? (n.enhanced != null ? 'done' : 'idle'), draft: l?.draft ?? '', peopleChanged: membership != null && !p.store.attendeeNoticeDismissed(id, membership), ...(l?.part ? { part: l.part } : {}), ...(l?.step ? { step: l.step } : {}), ...(saves ? { saves } : {}) }
+    return { meetingId: id, mine: n.mine, enhanced: n.enhanced, edited: n.edited, ...(l ?? { status: n.enhanced != null ? 'done' : 'idle', draft: '' }), peopleChanged: membership != null && !p.store.attendeeNoticeDismissed(id, membership), ...(saves ? { saves } : {}) }
   }
-  const set = (id: string, status: NoteStatus, draft = '', part?: { part: number; of: number }, step?: 'loading') => { live.set(id, { status, draft, part, step }); p.send(view(id)) }
+  const set = (id: string, status: NoteStatus, draft = '', details: Details = {}) => { live.set(id, { status, draft, ...details }); p.send(view(id)) }
 
   const saveEdit = (id: string, side: NoteSide, md: string, revision?: number, extra?: Pick<NoteView, 'mineFrom'>): NoteSaveResult => {
     const sides = edits.get(id) ?? {}, previous = sides[side]
@@ -149,7 +151,7 @@ export function hookNotes(p: {
         console.warn('Screen context unavailable', error)
         return ''
       }) : undefined
-      if (!quiet && p.showLoading && p.model.needsLoad?.()) set(id, 'waiting', '', undefined, 'loading')
+      if (!quiet && p.showLoading && p.model.needsLoad?.()) set(id, 'waiting', '', { step: 'loading' })
       const llm = await p.model.llm(signal)
       signal.throwIfAborted()
       if (!quiet && live.get(id)?.step) set(id, 'waiting')
@@ -162,7 +164,7 @@ export function hookNotes(p: {
         if (timer) return
         const wait = DRAFT_EVERY_MS - (Date.now() - last)
         if (wait <= 0) flush(); else timer = setTimeout(flush, wait)
-      }, (part, of) => { if (!signal.aborted && !quiet) set(id, 'writing', '', { part, of }) }, p.earlier?.(id))
+      }, (part, of) => { if (!signal.aborted && !quiet) set(id, 'writing', '', { part: { part, of } }) }, p.earlier?.(id))
       if (timer) clearTimeout(timer)
       if (quiet) {
         // stopped for a recording: the queue runs it again. Edited (or written again by hand) meanwhile: theirs stands
@@ -190,7 +192,7 @@ export function hookNotes(p: {
       // stopped for a recording: it runs again after
       if (signal.aborted) { if (!stopped.has(id)) set(id, 'waiting'); throw e }
       console.error('writing the notes failed', id, e)
-      set(id, 'failed')
+      set(id, 'failed', '', e instanceof ProviderError ? { providerError: e.reason } : {})
       throw e
     } finally { if (writingPeople.get(id) === used) writingPeople.delete(id) }
   }

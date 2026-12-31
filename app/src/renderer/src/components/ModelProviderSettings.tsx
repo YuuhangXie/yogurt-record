@@ -1,17 +1,11 @@
+import { providerFailureMessage } from '../providerFailureMessage'
 import { useEffect, useId, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { MODEL_DEFAULTS, QWEN_FILE_MODEL, QWEN_LIVE_MODEL, type ModelTask, type ProviderInput, type ProviderPreference, type ProviderPreferences, type ProviderResult } from '../../../shared/modelProviders'
 
 function message(result: ProviderResult, test: boolean): string {
   if (result.ok) return test ? t('Connection succeeded.') : t('Model preference saved.')
-  if (result.error === 'api-key-required') return t('Re-enter and save your API key.')
-  if (result.error === 'storage') return t('The API key could not be saved on this computer.')
-  if (result.error === 'authentication') return t('The provider rejected the API key. Check the key and endpoint.')
-  if (result.error === 'unreachable') return t('The provider could not be reached. Check the endpoint and try again.')
-  if (result.error === 'test-sample') return t('The speech test audio is missing from this app build.')
-  if (result.error === 'test-no-speech') return t('The API responded without speech for the test sample.')
-  if (result.error === 'unsupported') return t('The provider did not accept this model or request.')
-  return t('Enter a valid endpoint, model ID and any required API key.')
+  return providerFailureMessage(result.error)
 }
 
 function ProviderEditor({ task, saved, onSaved }: { task: ModelTask; saved: ProviderPreference; onSaved: (prefs: ProviderPreferences) => void }) {

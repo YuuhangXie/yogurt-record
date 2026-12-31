@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { openStore, type Meeting, type Store } from '../src/main/store'
 import { hookNotes, NOTES_MAX } from '../src/main/notes'
 import { createQueue } from '../src/main/notes/queue'
+import { ProviderError } from '../src/main/modelProviders/preferences'
 import type { Llm } from '../src/main/notes/enhance'
 import type { NoteView } from '../src/shared/types'
 import { attendeeMembership } from '../src/shared/people'
@@ -333,6 +334,18 @@ describe('hookNotes', () => {
     expect(s.notes.view(s.m.id)).toMatchObject({ status: 'done', edited: false })
     expect(s.notes.view(s.m.id).enhanced).toContain('## Recovered\n- The new version.')
     expect(s.notes.view(s.m.id).enhanced).not.toContain('My exact edited decision.')
+  })
+  it('keeps the old summary, exposes only a provider failure code and clears it on retry', async () => {
+    let failing = true
+    const s = setup({ reply: () => { if (failing) throw new ProviderError('output-limit'); return '## Recovered\n- Complete notes.' } })
+    s.notes.setEnhanced(s.m.id, '## Prior\n- Reviewed.')
+    s.transcribed()
+    await s.notes.writeAgain(s.m.id)
+    expect(s.notes.view(s.m.id)).toMatchObject({ status: 'failed', providerError: 'output-limit', enhanced: '## Prior\n- Reviewed.' })
+    failing = false
+    await s.notes.writeAgain(s.m.id)
+    expect(s.notes.view(s.m.id)).toMatchObject({ status: 'done', enhanced: '## Recovered\n- Complete notes.' })
+    expect(s.notes.view(s.m.id)).not.toHaveProperty('providerError')
   })
   it('a first-generation failure has no previous Enhanced result and can retry', async () => {
     let failing = true

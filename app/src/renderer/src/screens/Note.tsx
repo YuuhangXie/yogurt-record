@@ -1,3 +1,4 @@
+import { providerFailureMessage } from '../providerFailureMessage'
 import { InlineError, ReadError } from '../components/InlineError'
 import { TranscriptionControl, transcriptionNotice } from '../components/Transcription'
 import { transcriptionBusy } from '../../../shared/transcription'
@@ -624,7 +625,7 @@ function Enhanced({ notes, presentation, disabled, onChange, onBlur, onRetry, fo
   if (presentation === 'failed') {
     return (
       <InlineError testId="note-enhanced-failed">
-        <span>{t("Yogurt couldn't generate this summary.")}</span>
+        <span>{notes.providerError ? providerFailureMessage(notes.providerError) : t("Yogurt couldn't generate this summary.")}</span>
         <button onClick={onRetry} className="workspace-button">{t('Try again')}</button>
         <button onClick={() => window.yogurt.nav.go('/settings/recording')} className="ghost-btn">{t('Model settings')}</button>
       </InlineError>
@@ -647,7 +648,7 @@ function Enhanced({ notes, presentation, disabled, onChange, onBlur, onRetry, fo
   return (
     <div data-testid="note-enhanced" data-status={status} className={presentation === 'streaming' ? 'streaming' : ''}>
       {status === 'failed' && <InlineError testId="note-enhanced-rewrite-failed" className="mb-6">
-        <span>{t("Yogurt couldn't regenerate the summary, so your previous version is still shown.")}</span>
+        <span>{t("Yogurt couldn't regenerate the summary, so your previous version is still shown.")}{notes.providerError && <> {providerFailureMessage(notes.providerError)}</>}</span>
         <button onClick={onRetry} className="workspace-button">{t('Try again')}</button>
         <button onClick={() => window.yogurt.nav.go('/settings/recording')} className="ghost-btn">{t('Model settings')}</button>
       </InlineError>}

@@ -168,6 +168,8 @@ const englishFallback = new Set([
   "That speaker already exists. Choose the speaker from the list.",
   "The new transcript could not be matched to your edits. Your previous transcript was kept.",
   "The provider could not be reached. Check the endpoint and try again.",
+  "The model reached its output limit before completing the answer. Try again or choose another model.",
+  "The model returned no final answer. Try again or check your model settings.",
   "The provider did not accept this model or request.",
   "The provider rejected the API key. Check the key and endpoint.",
   "The transcript could not be edited. Try again.",
