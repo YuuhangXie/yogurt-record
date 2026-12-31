@@ -9,6 +9,34 @@ const build = join(__dirname, '../build')
 const keys = (file: string) => [...readFileSync(file, 'utf8').matchAll(/<key>([^<]+)<\/key>/g)].map((m) => m[1]).sort()
 const bin = '/x/Yogurt.app/Contents/Resources/bin'
 
+describe('Mac release workflow', () => {
+  const workflow = (name: string) => readFileSync(join(__dirname, '../../.github/workflows', name + '.yml'), 'utf8')
+  const preview = workflow('preview')
+  const release = workflow('release')
+  const steps = preview.split(/^      - /m)
+  const packaging = steps.find(step => step.includes('xcrun notarytool submit'))!
+
+  it('passes the named environment secrets only to the packaging step', () => {
+    expect(preview).toContain("environment: ${{ inputs.notarize_mac && 'release-signing' || 'preview-build' }}")
+    for (const name of ['MAC_CERT_P12_BASE64', 'MAC_CERT_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID']) {
+      const reference = '${{ secrets.' + name + ' }}'
+      expect(release).toContain(name + ': ' + reference)
+      expect(steps.filter(step => step.includes(reference))).toEqual([packaging])
+    }
+    expect(packaging).not.toContain('engine-smoke.cjs')
+    expect(preview).toContain('pnpm exec electron scripts/engine-smoke.cjs')
+  })
+
+  it('checks both signed artifacts before allowing a notarized build', () => {
+    expect(packaging).toContain('for item in "dist/mac-arm64/Yogurt Record.app" dist/Yogurt-mac-arm64.dmg')
+    expect(packaging).toContain('Authority=Developer ID Application:')
+    expect(packaging).toContain('TeamIdentifier=$APPLE_TEAM_ID')
+    expect(packaging).toContain('.status == "Accepted"')
+    expect(packaging).toContain('xcrun stapler validate "dist/mac-arm64/Yogurt Record.app"')
+    expect(packaging).toContain('xcrun stapler validate dist/Yogurt-mac-arm64.dmg')
+  })
+})
+
 describe('each helper gets only what it uses', () => {
   it('yogurt-audio: the microphone', () => {
     expect(keys(helperEntitlements(`${bin}/yogurt-audio`, build))).toEqual(['com.apple.security.device.audio-input'])

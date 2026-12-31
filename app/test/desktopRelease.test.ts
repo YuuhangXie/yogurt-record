@@ -41,6 +41,7 @@ function fixture(version: string) {
 
 it.each([
   ['1.2.3-beta.1', false, false],
+  ['1.2.3-beta.1', false, true],
   ['1.2.3', false, false],
   ['1.2.3', true, false],
   ['1.2.3', false, true],
@@ -51,7 +52,7 @@ it.each([
     const result = f.run(windowsSigned, apple)
     expect(result.status, result.stderr).toBe(0)
     const envelope = JSON.parse(readFileSync(join(f.dir, 'update-manifest.json'), 'utf8'))
-    const expected = [...base, ...(windowsSigned ? [setup, 'latest.yml'] : []), ...(apple ? ['latest-mac.yml'] : [])]
+    const expected = [...base, ...(windowsSigned ? [setup, 'latest.yml'] : []), ...(apple && !version.includes('-beta.') ? ['latest-mac.yml'] : [])]
     expect(JSON.parse(envelope.payload).assets).toHaveLength(expected.length)
     const sums = readFileSync(join(f.dir, 'SHA256SUMS.txt'), 'utf8').trim().split('\n')
     expect(sums).toHaveLength(expected.length)
