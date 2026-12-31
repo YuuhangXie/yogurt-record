@@ -6,6 +6,53 @@ import { join } from 'node:path'
 
 const main = join(import.meta.dirname, '../out/main/index.js')
 
+test('a truncated reasoning reply keeps the saved summary and retry shows only the final answer', { tag: '@windows' }, async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'yogurt-thinking-'))
+  const budgets: number[] = []
+  const api = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    budgets.push(JSON.parse(body).max_tokens)
+    const retry = budgets.length > 2
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ choices: [{ finish_reason: retry ? 'stop' : 'length', message: {
+      reasoning_content: 'Hidden model output', content: retry ? '## Overview\n- Launch confirmed.\n## Minutes\n- Friday.\n## Next steps\n- Prepare release.' : 'Incomplete answer',
+    } }] }))
+  })
+  await new Promise<void>(resolve => api.listen(0, '127.0.0.1', resolve))
+  let app: ElectronApplication | undefined
+  try {
+    const address = api.address()
+    if (!address || typeof address === 'string') throw new Error('Test server has no port')
+    app = await electron.launch({ args: [main], env: { ...process.env, YOGURT_FAKE: '1', YOGURT_USER_DATA: profile } })
+    const page = await app.firstWindow()
+    await expect(page.getByTestId('home')).toBeVisible()
+    const [id] = await app.evaluate(() => (globalThis as unknown as { __fake__: { chatMeetings(): Promise<string[]> } }).__fake__.chatMeetings())
+    const saved = await page.evaluate(port => window.yogurt.modelProviders.save('summary', {
+      mode: 'external', model: 'test-reasoner', endpoint: 'http://127.0.0.1:' + port + '/v1',
+    }), address.port)
+    expect(saved.ok).toBe(true)
+    await page.evaluate(id => window.yogurt.nav.go('/note/' + id), id)
+    const editor = page.getByTestId('note-enhanced-editor')
+    await expect(editor).toContainText('Pricing')
+    await page.evaluate(id => window.yogurt.notes.writeAgain(id), id)
+    const error = page.getByTestId('note-enhanced-rewrite-failed')
+    await expect(error).toContainText('reached its output limit')
+    expect(budgets).toEqual([2048, 8192])
+    await expect(editor).toContainText('Pricing')
+    await error.getByRole('button', { name: 'Try again' }).click()
+    await page.getByTestId('note-write-again-confirm').click()
+    await expect(editor).toContainText('Launch confirmed.')
+    await expect(error).toHaveCount(0)
+    const view = await page.evaluate(id => window.yogurt.notes.get(id), id)
+    expect(JSON.stringify(view)).not.toMatch(/Hidden model output|Incomplete answer/)
+  } finally {
+    await app?.close()
+    api.close()
+    rmSync(profile, { recursive: true, force: true })
+  }
+})
+
 test('unlocks call-time transcription for a configured external streaming model and starts with the microphone off', { tag: '@windows' }, async () => {
   const profile = mkdtempSync(join(tmpdir(), 'yogurt-speech-timing-'))
   const app = await electron.launch({ args: [main], env: { ...process.env, YOGURT_FAKE: '1', YOGURT_USER_DATA: profile } })

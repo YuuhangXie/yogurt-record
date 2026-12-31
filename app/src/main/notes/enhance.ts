@@ -4,6 +4,7 @@ import { REWRITE_NOTE_MAX } from '../../shared/rewriteNote'
 import type { Person, Segment } from '../store'
 import { LOCALES } from '../../shared/i18n'
 import { respell, spellingLine, type MeetingWords } from '../vocab'
+import { ProviderError } from '../modelProviders/preferences'
 
 /**
  * Enhanced notes: the person's own notes plus the transcript, written up by the notes model as Markdown.
@@ -424,8 +425,12 @@ export async function enhance(input: EnhanceInput, llm: Llm, onToken: (text: str
     // even parts read better than one full part and a scrap
     const target = Math.min(max, Math.ceil(rest / Math.ceil(rest / max)) + 256)
     const known = new Map(lines.map((l, i) => [l, lineTokens[i]]))
+    // splitForContext first checks the entire remaining text. Reuse the measured
+    // line costs here: one token per three characters undercounts Chinese.
+    const remaining = lines.slice(from).join('\n')
+    if (lines.length - from > 1) known.set(remaining, rest)
     const count = (s: string) => known.get(s) ?? Math.ceil(s.length / 3)
-    const pieces = from < lines.length ? splitForContext(lines.slice(from).join('\n'), target, count) : []
+    const pieces = from < lines.length ? splitForContext(remaining, target, count) : []
     const summaries = done.map((p) => p.summary)
     for (const piece of pieces) {
       input.signal?.throwIfAborted()
@@ -453,7 +458,12 @@ export async function enhance(input: EnhanceInput, llm: Llm, onToken: (text: str
       held += t
       if (held.trimStart().startsWith('#')) { showing = true; onToken(`\n${held.trimStart()}`) }
     }
-    const more = tidyNotes(await llm.chat([nextStepsPrompt(summaryLanguage ? 'the same language as the notes; write the bullets in that language too' : language, noYou), ...rewriteInstruction(input.note), ...(input.note?.trim() ? ['If that instruction excludes next steps, answer only NONE.'] : [])].join('\n'), show, { maxTokens: 400, before: [prompt, md] }))
+    const request = [nextStepsPrompt(summaryLanguage ? 'the same language as the notes; write the bullets in that language too' : language, noYou), ...rewriteInstruction(input.note), ...(input.note?.trim() ? ['If that instruction excludes next steps, answer only NONE.'] : [])].join('\n')
+    const more = tidyNotes(await llm.chat(request, show, { maxTokens: 400, before: [prompt, md] }).catch(error => {
+      // Optional follow-up only. A missing addendum must not discard complete notes.
+      if (error instanceof ProviderError && (error.reason === 'output-limit' || error.reason === 'empty-response')) return ''
+      throw error
+    }))
     input.signal?.throwIfAborted()
     // only a real next-steps list is kept; anything else it said is dropped
     if (OWNER.test(more)) md = `${md}\n${more}`
