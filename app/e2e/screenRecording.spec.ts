@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 
 test('records a window with live text, then plays the indexed video with captions', { tag: '@windows' }, async () => {
+  test.setTimeout(100_000)
   test.skip(process.platform !== 'darwin' && process.platform !== 'win32', 'screen recording is offered on macOS and Windows')
   const profile = mkdtempSync(join(tmpdir(), 'yogurt-screen-recording-'))
   const app = await electron.launch({
@@ -125,9 +126,27 @@ test('records a window with live text, then plays the indexed video with caption
     const restart = await electron.launch({ args: [join(import.meta.dirname, '../out/main/index.js')],
       env: { ...process.env, YOGURT_USER_DATA: profile, YOGURT_FAKE: '1' } })
     try {
-      await restart.firstWindow()
+      const reopened = await restart.firstWindow()
       await expect.poll(() => readdirSync(dir)).toContain('screen.webm')
       expect(readdirSync(dir)).not.toContain('screen.webm.part')
+      // Reimport a real H.264/AAC recording without relying on a binary fixture.
+      await restart.evaluate(({ dialog }, path) => {
+        Object.assign(dialog, { showOpenDialog: async () => ({ canceled: false, filePaths: [path] }) })
+      }, join(profile, 'meeting.mp4'))
+      const imported = await reopened.evaluate(async () => {
+        const upload = window.yogurt.audioUpload
+        const file = await upload.pick()
+        if (!file) throw new Error('No recording')
+        await upload.start(file.token, 'Imported meeting', Date.now() - 60000, null)
+        window.yogurt.nav.go('/note/' + file.token)
+        return file.token
+      })
+      const mp4 = join(recordings, imported, 'imported.mp4')
+      expect(statSync(mp4).size).toBe(statSync(join(profile, 'meeting.mp4')).size)
+      await reopened.getByTestId('meeting-video').click()
+      const player = reopened.getByTestId('meeting-video-player').locator('video')
+      await expect.poll(() => player.evaluate(node => (node as HTMLVideoElement).videoWidth)).toBe(640)
+      await expect.poll(() => player.evaluate(node => (node as HTMLVideoElement).duration)).toBeGreaterThan(0)
     } finally { await restart.close() }
   } finally {
     if (!closed) await app.close()

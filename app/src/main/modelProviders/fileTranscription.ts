@@ -142,7 +142,13 @@ export async function longTranscript(id: string, model: ExternalModel, files: Pa
   for (const track of ['them', 'me'] as const) {
     if (files[track]) tracks[track] = decode(files[track])
   }
-  await feedRecording({
+  if (tracks.them && !tracks.me) {
+    // An imported file has no second track to align. Start uploading at first sound.
+    for await (const samples of tracks.them) {
+      signal.throwIfAborted()
+      if (samples.some(x => Math.abs(x) > 1e-6)) { active.add('them'); break }
+    }
+  } else await feedRecording({
     tracks, backlogMs: () => 0, stopped: () => signal.aborted,
     push(track, ms, samples) {
       if (!active.has(track) && samples.some(x => Math.abs(x) > 1e-6)) active.add(track)

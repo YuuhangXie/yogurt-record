@@ -22,7 +22,7 @@ export function AudioUploadDialog({ file, durationMs, status, closing, onStart, 
     <form onSubmit={e=>{e.preventDefault();if(!busy){if(durationMs==null)onInspect?.();else onStart(file.title,at,count)}}}>
       <div className="audio-upload-fields">
         <p className="audio-upload-file">{reading?<Loader className="flex-none" size={16} aria-hidden="true"/>:<FileAudio size={16} aria-hidden="true"/>}<span title={file.name}>{file.name}</span></p>
-        {file.name.toLowerCase().endsWith('.mp4') && <p className="settings-description">{t('Only the AAC audio track will be imported. Video stays in the original file.')}</p>}
+        {file.name.toLowerCase().endsWith('.mp4') && <p className="settings-description">{t('Video is saved locally for playback. Only audio is used for transcription.')}</p>}
         {durationMs!=null&&<div className="audio-upload-when">
           <label htmlFor="upload-start-time">{t('Start time')}</label>
           <AudioUploadWhen key={file.token} disabled={busy} at={at} durationMs={durationMs} onChange={setAt}/>

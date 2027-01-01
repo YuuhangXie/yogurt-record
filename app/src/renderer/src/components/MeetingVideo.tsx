@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { VideoExport } from './VideoExport'
-import { Video } from './Icons'
+import { Video, Loader } from './Icons'
+import { toasts } from './TrashToast'
+import type { ScreenRecordingApi } from '../../../shared/screenRecording'
+import { reduceFillers } from '../fillerPreference'
+import { withoutFillers } from '../../../shared/transcriptFillers'
 import { Modal } from './Modal'
 import { transcriptSpeaker } from '../../../shared/transcript'
 
 export function MeetingVideo({ id, finished }: { id: string; finished: boolean }) {
-  const [status, setStatus] = useState<'recording' | 'saved' | null>(null)
+  const [status, setStatus] = useState<Awaited<ReturnType<ScreenRecordingApi['status']>>>(null)
+  const [attaching, setAttaching] = useState(false)
   const [open, setOpen] = useState(false)
   useEffect(() => {
     let active = true
@@ -24,15 +29,28 @@ export function MeetingVideo({ id, finished }: { id: string; finished: boolean }
   }, [id, finished])
   if (status === 'recording') return <span data-testid="meeting-video-recording" className="text-accent" role="img"
     aria-label={t('Recording video')} title={t('Recording video')}><Video size={16} aria-hidden="true" /></span>
-  if (!finished || status !== 'saved') return null
+  if (!finished || !status) return null
+  if (status === 'attachable') {
+    const attach = async () => {
+      setAttaching(true)
+      const result = await window.yogurt.screenRecording.attach(id).catch(() => 'invalid')
+      setAttaching(false)
+      if (result === 'invalid') toasts.add({ title: t('Choose the original MP4 with matching audio duration.') })
+    }
+    const Icon = attaching ? Loader : Video
+    return <button type="button" className="ghost-btn workspace-icon" disabled={attaching} data-testid="attach-video"
+      aria-label={t('Attach original video')} title={t('Attach original video')} onClick={() => void attach()}>
+      <Icon size={16} aria-hidden="true" />
+    </button>
+  }
   return <>
     <button type="button" className="ghost-btn workspace-icon" data-testid="meeting-video"
       aria-label={t('Watch recording')} title={t('Watch recording')} onClick={() => setOpen(true)}><Video size={16} aria-hidden="true" /></button>
-    {open && <VideoPlayback id={id} close={() => setOpen(false)} />}
+    {open && <VideoPlayback id={id} imported={status === 'imported'} close={() => setOpen(false)} />}
   </>
 }
 
-function VideoPlayback({ id, close }: { id: string; close: () => void }) {
+function VideoPlayback({ id, imported, close }: { id: string; imported: boolean; close: () => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null)
   const attach = useCallback((element: HTMLVideoElement | null) => { video.current = element; setVideoElement(element) }, [])
@@ -47,22 +65,28 @@ function VideoPlayback({ id, close }: { id: string; close: () => void }) {
     let active = true, version = 0
     const refresh = async () => {
       const requested = ++version
-      const lines = await window.yogurt.transcript.get(id)
+      const transcript = window.yogurt.transcript
+      const [stored, draft] = await Promise.all([transcript.get(id), imported ? transcript.draft(id) : []])
+      const lines = stored.length ? stored : draft
       if (!active || version !== requested) return
       // Keep the user's on/off selection when a correction or a saved transcript arrives.
       for (const cue of Array.from(track.cues ?? [])) track.removeCue(cue)
+      const compact = reduceFillers()
       for (const line of lines) {
         if (line.hidden || !line.text.trim() || line.endMs <= line.startMs) continue
-        const text = `${transcriptSpeaker(line)}：${line.text.trim()}`.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+        const text = `${transcriptSpeaker(line)}：${(compact ? withoutFillers(line.text) : line.text).trim()}`.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
         track.addCue(new VTTCue(line.startMs / 1000, line.endMs / 1000, text))
       }
       setHasCaptions(!!track.cues?.length)
     }
     const changed = (meetingId: string) => { if (meetingId === id) void refresh().catch(() => {}) }
-    const offNames = window.yogurt.transcript.onSpeakers(changed), offReplaced = window.yogurt.transcript.onReplaced(changed)
+    const transcript = window.yogurt.transcript
+    const offNames = transcript.onSpeakers(changed), offReplaced = transcript.onReplaced(changed)
+    const offDraft = imported && transcript.onDraft(changed)
+    const offSegment = imported && transcript.onSegment(line => changed(line.meetingId))
     void refresh().catch(() => {})
-    return () => { active = false; offNames(); offReplaced() }
-  }, [id, videoElement])
+    return () => { active = false; offNames(); offReplaced(); if (offDraft) offDraft(); if (offSegment) offSegment() }
+  }, [id, videoElement, imported])
   useEffect(() => { if (captions.current) captions.current.mode = captionsOn ? 'showing' : 'hidden' }, [videoElement, captionsOn])
   const sync = (seek = false) => {
     const current = video.current
@@ -78,6 +102,8 @@ function VideoPlayback({ id, close }: { id: string; close: () => void }) {
   }
   useEffect(() => {
     let active = true
+    // An imported MP4 carries its own synchronized audio. Do not play them.wav on top of it.
+    if (imported) return
     void window.yogurt.audio.tracks(id).then(tracks => {
       if (!active) return
       audio.current = tracks.map(track => new Audio('yogurt-audio://' + id + '/' + track))
@@ -88,7 +114,7 @@ function VideoPlayback({ id, close }: { id: string; close: () => void }) {
       for (const element of audio.current) { element.pause(); element.removeAttribute('src'); element.load() }
       audio.current = []
     }
-  }, [id])
+  }, [id, imported])
   return <Modal title={t('Watch recording')} onCancel={close} testId="meeting-video-player">
     <video controls playsInline preload="metadata" src={'yogurt-audio://' + id + '/screen'} ref={attach}
       onPlay={() => sync(true)} onPause={() => sync()} onSeeking={() => sync()} onSeeked={() => sync(true)}

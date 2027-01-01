@@ -108,3 +108,77 @@ it('retries only the affected part of a long meeting, then uses completed sectio
   expect(prompt).not.toMatch(/未完成的段落|PRIVATE_REASONING/)
   expect(output.mock.calls).toEqual([[final]])
 })
+
+function events() {
+  let writer!: ReadableStreamDefaultController<Uint8Array>
+  const response = new Response(new ReadableStream<Uint8Array>({ start(controller) { writer = controller } }), {
+    headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+  })
+  return {
+    response,
+    chunk(delta: Record<string, string>, finish_reason?: string) {
+      const data = new TextEncoder().encode('data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\r\n\r\n')
+      for (let i = 0; i < data.length; i += 5) writer.enqueue(data.slice(i, i + 5))
+    },
+    close() { writer.close() },
+  }
+}
+
+it('streams visible Chinese content before the response ends and hides both forms of reasoning', async () => {
+  const s = events()
+  const send = vi.fn<typeof fetch>().mockResolvedValue(s.response)
+  const output = vi.fn(), state = vi.fn()
+  const pending = externalSummary(deepseek, undefined, send).chat('摘要', output, { maxTokens: 2048, onStreamState: state })
+  s.chunk({ reasoning_content: 'PRIVATE' })
+  s.chunk({ content: '<thi' })
+  s.chunk({ content: 'nk>HIDDEN</thi' })
+  s.chunk({ content: 'nk>## 概览' })
+  await vi.waitFor(() => expect(output).toHaveBeenCalledWith('## 概览'))
+  expect(state.mock.calls).toEqual([['thinking']])
+  expect(request(send)).toMatchObject({ stream: true, thinking: { type: 'enabled' } })
+  s.chunk({ content: '\n- 周五发布' }, 'stop')
+  s.close()
+  expect(await pending).toBe('## 概览\n- 周五发布')
+  expect(output.mock.calls.flat().join('')).toBe('## 概览\n- 周五发布')
+})
+
+it('resets only a truncated draft before retrying and never commits a disconnected stream', async () => {
+  const first = events()
+  first.chunk({ content: 'discard' }, 'length')
+  first.close()
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(first.response).mockResolvedValueOnce(completion('保留'))
+  let draft = ''
+  const result = await externalSummary(deepseek, undefined, send).chat('摘要', text => { draft += text }, {
+    maxTokens: 2048, onStreamState: event => { if (event === 'reset') draft = '' },
+  })
+  expect(draft).toBe('保留')
+  expect(result).toBe(draft)
+  const broken = events()
+  broken.chunk({ content: 'partial' })
+  broken.close()
+  send.mockResolvedValueOnce(broken.response)
+  await expect(externalSummary(deepseek, undefined, send).chat('摘要', () => {}, { onStreamState: vi.fn() })).rejects.toMatchObject({ reason: 'unreachable' })
+  expect(send).toHaveBeenCalledTimes(3)
+})
+
+it('falls back once on stream rejection and reuses JSON for that meeting', async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 422 }))
+    .mockResolvedValueOnce(completion('段落')).mockResolvedValueOnce(completion('结论'))
+  const llm = externalSummary(gateway, undefined, send)
+  for (const message of ['段落', '结论']) expect(await llm.chat(message, vi.fn(), { onStreamState: vi.fn() })).toBe(message)
+  expect(send.mock.calls.map((_, i) => request(send, i).stream)).toEqual([true, undefined, undefined])
+})
+
+it('previews long meeting sections separately, then sends just the final text to the editor', async () => {
+  const segments = Array.from({ length: 100 }, (_, id) => ({
+    id, meetingId: 'm', track: 'them' as const, speaker: 'Speaker ' + (id % 2 + 1),
+    text: '周五发布。'.repeat(16), startMs: id * 15000, endMs: id * 15000 + 14000,
+  }))
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(completion('第一段')).mockResolvedValueOnce(completion('第二段')).mockResolvedValueOnce(completion(answer))
+    .mockResolvedValueOnce(completion('NONE'))
+  const progress = vi.fn(), output = vi.fn()
+  const md = await enhance({ meeting: { title: '会议', attendees: [] }, mine: '', segments, language: 'zh', progress }, externalSummary(gateway, undefined, send), output)
+  expect(md).toBe(answer)
+  expect(progress.mock.calls.flat()).toEqual([{ section: '第一段' }, { section: '第二段' }, 'final'])
+  expect(output.mock.calls).toEqual([[answer]])
+})

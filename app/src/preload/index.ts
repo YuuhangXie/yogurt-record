@@ -168,6 +168,7 @@ const api: YogurtApi = {
     frame: (id, at, bytes) => ipcRenderer.invoke('screen-recording:frame', id, at, bytes),
     finish: (id) => ipcRenderer.invoke('screen-recording:finish', id),
     status: (id) => ipcRenderer.invoke('screen-recording:status', id),
+    attach: (id) => ipcRenderer.invoke('screen-recording:attach', id),
     onState: (cb) => {
       const receive = (_event: unknown, state: import('../shared/screenRecording').ScreenRecordingState) => cb(state)
       ipcRenderer.on('screen-recording:state', receive)

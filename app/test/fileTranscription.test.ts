@@ -84,3 +84,18 @@ it('marks microphone copies as recoverable echoes only with correlated audio', a
   expect(lines.find(l => l.track === 'me')).toMatchObject({ hidden: true, echoConfident: true })
   expect(lines.filter(l => !l.hidden)).toHaveLength(1)
 })
+
+it('starts a single-track file job after the first non-silent block and closes the probe', async () => {
+  const params = server()
+  const closed = vi.fn(), extra = vi.fn()
+  await longTranscript('import', model, { them: file }, 3, signal(), undefined, async function* () {
+    try {
+      yield new Float32Array(16000)
+      yield new Float32Array(16000).fill(.2)
+      extra()
+    } finally { closed() }
+  })
+  expect(closed).toHaveBeenCalledOnce()
+  expect(extra).not.toHaveBeenCalled()
+  expect(params).toEqual([{ diarization_enabled: true, speaker_count: 3 }])
+})

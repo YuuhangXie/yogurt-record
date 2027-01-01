@@ -1,7 +1,7 @@
 import type { ExternalModel } from './preferences'
 import { ProviderError } from './preferences'
 
-async function requestProvider(model: ExternalModel, path: string, payload: unknown, signal?: AbortSignal, headers?: Record<string, string>, fetcher = fetch, timeoutMs = 90_000) {
+export async function requestProvider(model: ExternalModel, path: string, payload: unknown, signal?: AbortSignal, headers?: Record<string, string>, fetcher = fetch, timeoutMs = 90_000) {
   const timeout = AbortSignal.timeout(timeoutMs)
   try {
     return await fetcher(model.endpoint.endsWith(path) ? model.endpoint : `${model.endpoint}${path}`, {
@@ -45,6 +45,11 @@ export async function* providerEvents(model: ExternalModel, path: string, payloa
     signal?.throwIfAborted()
     if (isDashScopeNoWords(error)) { yield error; return }
   }
+  yield* responseEvents(response, signal)
+}
+
+/** Share the UTF-8/SSE framing, without sending DashScope headers to chat endpoints. */
+export async function* responseEvents(response: Response, signal?: AbortSignal, onDone?: () => void): AsyncGenerator<unknown> {
   await requireProviderSuccess(response)
   if (!response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
     try { yield await response.json() } catch { signal?.throwIfAborted(); throw new ProviderError('unsupported') }
@@ -57,13 +62,14 @@ export async function* providerEvents(model: ExternalModel, path: string, payloa
   try {
     for (;;) {
       const { value, done } = await reader.read()
+      signal?.throwIfAborted()
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
       const events = buffer.split(/\r?\n\r?\n/)
       buffer = events.pop() ?? ''
       if (done && buffer.trim()) events.push(buffer)
       for (const event of events) {
         const data = event.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n')
-        if (data === '[DONE]') return
+        if (data === '[DONE]') { onDone?.(); return }
         if (data) {
           let payload: unknown
           try { payload = JSON.parse(data) } catch { throw new ProviderError('unsupported') }

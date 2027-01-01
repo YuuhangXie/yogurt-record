@@ -1,6 +1,8 @@
 import { InlineError, ReadError } from './InlineError'
 import { Popover } from '@base-ui/react/popover'
 import { TranscriptionNotice, type TranscriptNotice } from './Transcription'
+import { withoutFillers } from '../../../shared/transcriptFillers'
+import { reduceFillers, saveReduceFillers } from '../fillerPreference'
 import {transcriptReplacement} from '../../../shared/transcriptReplacement'
 import { citationTargetIndex } from '../../../shared/citations'
 import { SPEAKER_COLORS } from '../../../shared/speakerColors'
@@ -26,7 +28,7 @@ import { followTarget, inView } from '../../../shared/follow'
 import { afterFinal, joinWords } from '../../../shared/liveWords'
 import { isMine } from '../../../shared/micVoice'
 
-type Line = Omit<Segment, 'id'> & { id?: number; previous?:boolean }
+type Line = Omit<Segment, 'id'> & { id?: number; previous?:boolean; localPreview?: boolean }
 const key = (l: { track: string; startMs: number }) => `${l.track}:${l.startMs}`
 /** this close to the bottom still counts as reading the latest lines */
 const STICK_PX = 24
@@ -86,7 +88,7 @@ function useLines(id: string,replacing:boolean) {
     const offSpeakers = window.yogurt.transcript.onSpeakers(m => { if (m === id) load() })
     const offReplaced = window.yogurt.transcript.onReplaced?.(changed => {
       if (changed !== id) return
-      if (draftRef.current.length) setLines(draftRef.current)
+      if (draftRef.current.length && !draftRef.current[0].localPreview) setLines(draftRef.current)
       load(true)
     })
     return () => { active = false; off(); offSpeakers();offReplaced?.() }
@@ -186,23 +188,32 @@ const Row = memo(function Row({ line: l, focused, name, playing, playable, focus
  * The meeting's transcript: each turn carries who said it, following new lines
  * while it records; after the meeting a line plays from that moment, and the player sits at the bottom. The header searches it.
  */
-export function Transcript({ id, notice, processing=false, replacing=false, recording, liveExternalPreview=false, inline = false, active = true, onClose, focus, toolbar, expectedSpeakerCount = null }: {
-  id: string; notice?: TranscriptNotice; processing?:boolean; replacing?:boolean; recording: boolean; liveExternalPreview?: boolean; inline?: boolean; active?: boolean; toolbar?: HTMLElement | null; onClose?: () => void
+export function Transcript({ id, notice, processing=false, replacing: replacingSaved=false, importing=false, durationMs, recording, liveExternalPreview=false, inline = false, active = true, onClose, focus, toolbar, expectedSpeakerCount = null }: {
+  id: string; notice?: TranscriptNotice; processing?:boolean; replacing?:boolean; importing?:boolean; durationMs?: number | null; recording: boolean; liveExternalPreview?: boolean; inline?: boolean; active?: boolean; toolbar?: HTMLElement | null; onClose?: () => void
   expectedSpeakerCount?: number | null
   /** a line to show and mark (an answer's source): ms into the meeting; seq: each time it is asked for */
   focus?: { ms: number; match?: string; seq: number }
 }) {
-  const { lines:savedLines, draft, live, loaded, failed, retry } = useLines(id,replacing || liveExternalPreview)
-  const allLines = useMemo(() => replacing ? transcriptReplacement(savedLines, draft)
+  const { lines:savedLines, draft, live, loaded, failed, retry } = useLines(id,replacingSaved || liveExternalPreview || (processing && importing))
+  const local = processing && draft[0]?.localPreview
+  const replacing = replacingSaved || !!local
+  const raw = useMemo(() => replacing ? transcriptReplacement(savedLines, draft)
     : liveExternalPreview ? [...savedLines, ...draft].sort((a, b) => a.startMs - b.startMs) : savedLines, [savedLines,draft,replacing,liveExternalPreview])
   const loadingPhase = useLoadingState(!loaded && !failed)
   const { live: liveSaid, previewed } = useLive(id, recording)
-  // the mic's copy of the call (hidden as an echo) never shows
-  const timeline = useMemo(() => echoRuns(withLive(allLines, liveSaid)).filter(run => !run.echo), [allLines, liveSaid])
-  const lines = useMemo(() => echoRuns(allLines).filter(run => !run.echo).flatMap(run => run.lines), [allLines])
   const [finding, setFinding] = useState(false)
   const canEdit = inline && !recording && !processing && savedLines.some(line => line.id && !line.hidden)
   const review = useTranscriptReview(id, canEdit && active)
+  const [compact, setCompact] = useState(reduceFillers)
+  const cleaned = useMemo(() => raw.map(line => {
+    if (!inline || recording || line.hidden) return line
+    const text = withoutFillers(line.text)
+    return text === line.text ? line : { ...line, text }
+  }), [raw, inline, recording])
+  const hasFillers = cleaned.some((line, i) => line !== raw[i])
+  const allLines = compact && !review.editing ? cleaned : raw
+  const timeline = useMemo(() => echoRuns(withLive(allLines, liveSaid)).filter(run => !run.echo), [allLines, liveSaid])
+  const lines = useMemo(() => echoRuns(allLines).filter(run => !run.echo).flatMap(run => run.lines), [allLines])
   const [speakerSegment, setSpeakerSegment] = useState<number>()
   const editor = useRef<HTMLTextAreaElement>(null)
   const caret = useRef<number | undefined>(undefined)
@@ -434,7 +445,7 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   }
 
   const grouped = useMemo(() => timeline.map((run, i) => ({ ...run, k: key(run.lines[0]), rowKey: transcriptRowKey(run.lines[0].track, timeline[i - 1]?.lines.at(-1)) })), [timeline])
-  const drawn = useMemo(() => (recording && !showAll ? recentRuns(grouped, LIVE_LINES, LIVE_STEP) : { runs: grouped, earlier: 0 }), [grouped, recording, showAll])
+  const drawn = useMemo(() => ((recording || (local && !savedLines.length && !finding)) && !showAll ? recentRuns(grouped, LIVE_LINES, LIVE_STEP) : { runs: grouped, earlier: 0 }), [grouped, recording, showAll, local, savedLines.length, finding])
   const find = useCallback((open: boolean) => {
     setFinding(open)
     if (open) { setShowAll(true); stick.current = false; ours.current?.stop(); ours.current = null }
@@ -498,12 +509,22 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
     <Surface style={{ '--playback-inset': `${playbackInset}px` } as CSSProperties} data-testid="transcript-panel" aria-label={t('Transcript')} onKeyDown={(e) => { if (!inline && e.key === 'Escape') { e.stopPropagation(); onClose?.() } }}
       className={inline ? 'transcript-inline' : 'chat-in pointer-events-auto absolute inset-x-0 bottom-1 z-20 mx-auto flex h-[min(44vh,480px)] w-[min(720px,calc(100%-48px))] flex-col rounded-xl border border-line bg-float shadow-[var(--shadow)]'}>
       <TranscriptFind key={id} lines={lines} list={list} active={active} playbackInset={playbackInset} beforeScroll={() => visibility.current?.programmatic()} onFinding={find} toolbar={toolbar} controls={groupSettings} onClose={!inline ? onClose : undefined} />
+      {local && active && <div className="transcript-review-toolbar" data-testid="transcript-local-preview">
+        <span className="settings-description">{t('Local preview · {time} · Text and speakers may change', {
+          time: clock(draft.at(-1)!.endMs) + (durationMs ? ' / ' + clock(durationMs) : ''),
+        })}</span>
+      </div>}
       {canEdit && active && <div className="transcript-review-toolbar" role="group" aria-label={t('Edit transcript')}>
         <button ref={reviewToggle} type="button" data-testid="transcript-review-toggle" className={`workspace-button${review.editing ? ' primary' : ''}`}
           onClick={() => { if (review.editing) void finishReview(); else startReview() }}>
           {!review.editing && <Pencil size={14} aria-hidden="true" />}
           {review.editing ? t('Finish proofreading') : t('Edit transcript')}
         </button>
+        {hasFillers && !review.editing && <button type="button" className="workspace-button" data-testid="transcript-fillers"
+          aria-pressed={compact} title={t('Reading only. Editing always shows the original words.')}
+          onClick={() => { saveReduceFillers(!compact); setCompact(!compact) }}>
+          {compact && <span aria-hidden="true" className="text-accent">✓</span>}{t('Reduce fillers')}
+        </button>}
         {review.undoable && <button type="button" data-testid="transcript-review-undo" className="ghost-btn" onClick={() => void review.undo()}>{t('Undo')}</button>}
         {review.message && <p className={`settings-description${review.message.error ? ' text-danger' : ''}`}
           role={review.message.error ? 'alert' : 'status'}>{review.message.text}</p>}

@@ -12,6 +12,8 @@ import { ProviderError } from '../modelProviders/preferences'
  * Prompts are never translated: they go to the model.
  */
 
+type StreamState = 'thinking' | 'reset'
+
 export type Llm = {
   /** tokens the loaded model can read at once */
   contextSize: number
@@ -19,10 +21,10 @@ export type Llm = {
   /** tokens in each text, by the loaded model's own tokenizer */
   count(texts: string[]): Promise<number[]>
   /**
-   * one answer; onToken gets the text as it is written. summary: a part of a long meeting, not shown.
+   * one answer; onToken gets the text as it is written. summary: a part of a long meeting, kept separate from the final draft.
    * before: an earlier prompt and its answer, in that order, that this one follows on from
    */
-  chat(prompt: string, onToken: (text: string) => void, o?: { summary?: boolean; maxTokens?: number; before?: string[]; /** colder sampling for an answer that must come out the same each time */ temperature?: number }): Promise<string>
+  chat(prompt: string, onToken: (text: string) => void, o?: { onStreamState?: (state: StreamState) => void; summary?: boolean; maxTokens?: number; before?: string[]; /** colder sampling for an answer that must come out the same each time */ temperature?: number }): Promise<string>
   /** reads the start of a prompt into the model without answering, so a prompt that starts the same way later reads only the rest */
   readAhead?(text: string, signal?: AbortSignal): Promise<void>
 }
@@ -329,6 +331,8 @@ const nextStepsPrompt = (language: string, noYou = false) =>
   `Now write only the "## Next steps" section (heading in ${language || 'the same language'}): one bullet per thing someone will do after the meeting, as "- **Name:** what they will do, by when" (the when only if it was said),${noYou ? ' the voice\'s "Speaker" label for a voice with no name (nobody here is "You")' : ' "You" for the person these notes are for'}, and plain words for who they are for someone without a name ("Them" is not a name). If nobody is to do anything, answer only NONE. Nothing else.`
 
 export type EnhanceInput = {
+  /** UI only. A section preview must never enter the draft of the final notes. */
+  progress?: (event: StreamState | 'final' | { section: string }) => void
   signal?: AbortSignal
   meeting: { title: string; attendees: Person[] }; mine: string; segments: Segment[]; language: string | null; note?: string
   screenText?: string
@@ -436,15 +440,19 @@ export async function enhance(input: EnhanceInput, llm: Llm, onToken: (text: str
       input.signal?.throwIfAborted()
       const n = summaries.length + 1
       onPart?.(n, done.length + pieces.length)
-      summaries.push(tidyNotes(await llm.chat(summaryPrompt(piece, n, language), () => {}, { summary: true, maxTokens: SUMMARY_TOKENS })))
+      const section = await llm.chat(summaryPrompt(piece, n, language), text => {
+        if (!input.signal?.aborted) input.progress?.({ section: text })
+      }, { summary: true, maxTokens: SUMMARY_TOKENS, onStreamState: input.progress })
+      summaries.push(tidyNotes(section))
     }
     input.signal?.throwIfAborted()
     transcript = summaries.map((s, i) => `Part ${i + 1}:\n${s}`).join('\n')
     parts = true
   }
 
+  if (parts) input.progress?.('final')
   const prompt = enhancePrompt({ ...base, noYou, transcript, parts })
-  let md = tidyNotes(await llm.chat(prompt, (text) => { if (!input.signal?.aborted) onToken(text) }, { maxTokens: NOTES_TOKENS }), !!input.note?.trim())
+  let md = tidyNotes(await llm.chat(prompt, (text) => { if (!input.signal?.aborted) onToken(text) }, { maxTokens: NOTES_TOKENS, onStreamState: input.progress }), !!input.note?.trim())
   input.signal?.throwIfAborted()
   const written = md
   // the model sometimes stops before the next steps (it samples): ask for just that part, after what it wrote. Notes
