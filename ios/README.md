@@ -1,87 +1,58 @@
-# Yogurt for iPhone
+# iPhone and Apple Watch development targets
 
-Yogurt on your iPhone works on its own: it records, writes the transcript and draft notes, searches and answers questions, all on the phone. If you also use Yogurt on your computer, the two connect over your Wi-Fi and stay in sync. Nothing goes through the internet.
+[Desktop project](../README.en.md) · [中文文档](../docs/README.md) · [Test fixtures](Fixtures/README.md)
 
-There's no App Store version yet. You install it yourself from Xcode onto your own iPhone.
+This directory retains the Swift targets from Yogurt. The current Yogurt Record desktop releases have **no phone pairing control**. The mobile sources, simulator previews and interoperability tests are separate from desktop distribution. Do not expect pairing or desktop sync from a released installer.
 
-## What you need
+## What is here
 
-- A Mac with **Xcode 26** or newer (free from the Mac App Store).
-- An **iPhone on iOS 26** or newer, and its cable.
-- An **Apple Account**. A free one works; apps installed with a free account stop opening after 7 days, and you run them again from Xcode to renew.
-- For notes and Ask on the phone: an iPhone with **Apple Intelligence** turned on (Settings → Apple Intelligence & Siri). Without it, recording, transcripts and Search still work, and Ask works whenever your computer is nearby.
+| Target | Source and purpose |
+| --- | --- |
+| Yogurt | [iPhone UI](Yogurt/) for recording, transcripts, notes, search and Ask. On-device text features depend on Apple Intelligence availability. |
+| YogurtWatch | [watchOS app](YogurtWatch/) embedded by the phone target |
+| YogurtKit | [Swift package](YogurtKit/Package.swift) for meeting storage, search, notes and related tests |
+| WatchTransfer | [Swift package](WatchTransfer/Package.swift) for transfer between the watch and phone |
 
-## Install it on your iPhone
+The [XcodeGen project definition](project.yml) targets iOS 26 and watchOS 26. Use a Mac with Xcode 26, the relevant platform SDKs and Swift 6.2. The packages declare macOS 15 for host tests.
 
-1. **Sign in to Xcode.** Open Xcode, then Xcode → Settings → Accounts, click **+** and add your Apple Account.
-2. **Plug in your iPhone** and unlock it. Tap **Trust** if it asks.
-3. **Turn on Developer Mode** on the iPhone: Settings → Privacy & Security → Developer Mode → on. The iPhone restarts; confirm when it asks. (The option shows up after the iPhone has been plugged into Xcode once.)
-4. **Open the project:** double-click `ios/Yogurt.xcodeproj` in this repository.
-5. **Pick your team:** click **Yogurt** at the top of the file list, then the **Yogurt** target, then **Signing & Capabilities**. Under Team, choose `2JNSQVN3N8` if it's yours, otherwise your own name (Personal Team). If Xcode says the bundle identifier is taken, change `so.yogurt.ios` to something of your own, like `so.yogurt.ios.yourname`.
-6. **Pick your iPhone** in the device menu at the top of the window.
-7. Click **Run** (the play button, or Cmd-R). The first build takes a few minutes.
-8. The first time, the iPhone won't open the app until you trust yourself as a developer: Settings → General → VPN & Device Management → your Apple Account → **Trust**. Then tap Yogurt.
+## Run checks on a Mac
 
-## Connect it to Yogurt on your computer (optional)
-
-On Mac, pairing is available in Settings. For development on Windows or Linux, start Yogurt with `YOGURT_PHONE=1`.
-
-1. Open Yogurt on your computer.
-2. In Yogurt on the computer, open **Settings → iPhone** and click **Pair a phone**. A 6-digit code shows.
-3. On the iPhone, tap the status pill at the top of Home ("On this iPhone only"), or go to Settings → Connect to your computer.
-4. Tap **Allow** when the iPhone asks to find devices on your network, pick your computer, and type the code.
-
-Both need to be on the same Wi-Fi. Your meetings come over, and what you record on the iPhone goes to the computer, which writes the final notes.
-
-If the iPhone stays on "Looking for computers…":
-
-- **Mac:** System Settings → Privacy & Security → Local Network: turn on Yogurt (under `pnpm dev` it's listed as Electron, or as your terminal app).
-- **Windows:** when Windows Firewall asks about Yogurt, allow it on private networks, and check that your Wi-Fi is set to Private.
-
-## For developers
-
-### YogurtKit tests
-
-YogurtKit is the app's logic as a Swift package (storage, search, sync and its encryption, Ask, notes). Its tests run on the Mac, no iPhone needed:
+From the repository root, use temporary build directories to keep test outputs separate.
 
 ```sh
-cd ios/YogurtKit && swift test
+work="$(mktemp -d)"
+swift test --package-path ios/YogurtKit --scratch-path "$work/kit"
+swift test --package-path ios/WatchTransfer --scratch-path "$work/watch"
+python3 ios/Tests/check-lock.py
 ```
 
-### Building without signing
+The last command checks launch assets, lock behavior and reveal transitions. The Swift tests exercise [shared reference fixtures](Fixtures/README.md). A passing test against a simulator or test server does not mean the current desktop app exposes mobile pairing.
+
+## Build for development
+
+Open [Yogurt.xcodeproj](Yogurt.xcodeproj/) in Xcode. Choose the `Yogurt` scheme and an iOS 26 simulator. To perform a compile check without signing, run from the repository root.
 
 ```sh
-cd ios && xcodebuild -project Yogurt.xcodeproj -scheme Yogurt -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+build_dir="$(mktemp -d)"
+xcodebuild -project ios/Yogurt.xcodeproj -scheme Yogurt \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO build
 ```
 
-After adding or removing files, regenerate the project: `xcodegen --spec ios/project.yml`.
+For a device build, choose your own development team for both targets and matching, unique bundle identifiers. Keep the watch companion identifier aligned with the phone bundle. Do not commit personal signing changes. To regenerate the Xcode project after intentional source or target changes, run `xcodegen --spec ios/project.yml` and review the generated diff.
 
-### Screenshots without opening the Simulator
+## Inspect a screen with sample data
 
-A headless simulator plus the app's DEBUG launch arguments shows any screen without clicking:
+Use a dedicated simulator. Under **Run → Arguments** in the Debug scheme, start with `-onboarded YES -sample YES`. Add one destination at a time.
 
-```sh
-xcodebuild -project ios/Yogurt.xcodeproj -scheme Yogurt -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO -derivedDataPath /tmp/yogurt-sim build
-UDID=$(xcrun simctl create yogurt-shots com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-4)
-xcrun simctl boot $UDID && xcrun simctl bootstatus $UDID -b
-xcrun simctl install $UDID /tmp/yogurt-sim/Build/Products/Debug-iphonesimulator/Yogurt.app
-xcrun simctl ui $UDID appearance dark        # or light
-xcrun simctl launch $UDID so.yogurt.ios -onboarded YES -sample YES -openAsk "What did we decide about pricing?"
-sleep 5 && xcrun simctl io $UDID screenshot ask.png
-xcrun simctl delete $UDID                    # when done (shut it down first)
-```
+| Launch arguments | View |
+| --- | --- |
+| `-openSearch map` or `-openAsk "Who owns the next step?"` | Search or Ask |
+| `-openMeeting <id> -openTab transcript` | A known sample meeting. Other tabs include `summary` and `mine`. |
+| `-openMeeting <id> -openAtMs 5000` | The transcript at a particular point |
+| `-openSettings YES` | Settings |
+| `-openRecord YES -previewRecording YES` | Recording preview |
+| `-previewNoAppleIntelligence YES` | Model unavailable state |
+| `-previewComputer YES -previewStatus offline` | Simulated connection state only |
 
-Useful launch arguments (DEBUG builds only):
-
-- `-onboarded YES|NO`, `-onboardingStep welcome|microphone|speech|computer|ready`
-- `-sample YES`: sample meetings, acting as if connected to a computer
-- `-previewStatus offline|syncing|searching|error`, `-previewComputer YES`
-- `-openMeeting <id>` (with `-openAtMs <ms>`: the transcript at that moment), `-openTab summary|mine|transcript`
-- `-openSearch <words>`, `-openAsk <question>` (empty: just the Ask screen), `-previewNoAppleIntelligence YES`
-- `-openSettings YES`, `-openConnect YES`, `-openRecord YES -previewRecording YES`
-
-### Launch, lock and unlock
-
-`LaunchGradient.storyboard` and `LaunchCover` share the gradient and the white mark, and lock and unlock use the same cover. After Face ID succeeds, the lock window hides and the cover fades over 200 ms. Everyone gets the same quiet fade, including with Reduce Motion on.
-
-Run `python3 ios/Tests/check-lock.py` to check the launch resources and the lock controller's lifecycle without opening the app or a simulator. Add `--disable-macro-sandbox` if the Swift macro host can't create a nested sandbox.
+For onboarding, use `-onboarded NO` with `-onboardingStep welcome` instead. Remove preview arguments before checking actual device behavior. Clear only disposable simulator data and temporary builds after testing.

@@ -1,28 +1,28 @@
-# Yogurt for Hermes
+# Yogurt Record for Hermes
 
-Lets a Hermes agent search and read the meetings in [Yogurt](https://github.com/YuuhangXie/yogurt-record), the free meeting notes app that runs on your own computer: notes, summaries, transcripts and calendar details.
+[MCP setup](../mcp/README.md) · [Desktop downloads](https://github.com/YuuhangXie/yogurt-record/releases/latest) · [Privacy](../../docs/guide.en.md#privacy-and-backup)
 
-```sh
-hermes plugins install yogurt
-hermes plugins enable yogurt
-```
+This directory contains a Hermes plugin definition and a meeting lookup skill. The server ID is `yogurt`. The plugin can help find a conversation, read a specific passage or compare decisions across meetings.
 
-## What you need
+## Inspect the package
 
-- Yogurt installed and opened once, on Mac, Windows or Linux. [Download it here](https://github.com/YuuhangXie/yogurt-record).
-- In Yogurt, **Settings → AI apps → Let AI apps read your meetings** turned on. It is off until you turn it on.
-- Node.js 18 or newer, for `npx`.
+| File | What it controls |
+| --- | --- |
+| [plugin.json](plugin.json) | Plugin identity and the Hermes extension's `untrusted` server setting |
+| [mcp.json](mcp.json) | A local stdio command using `npx -y yogurt-mcp@0.1.0` |
+| [skills/yogurt/SKILL.md](skills/yogurt/SKILL.md) | How the agent chooses tools, checks sources and handles permission errors |
 
-## What's in it
+The manifest invokes a pinned npm package. The first invocation may download and execute that package. Review the package source and your client policy before enabling it. You can instead use the installed desktop helper directly in a local MCP configuration.
 
-- One MCP server, `yogurt`, run as `npx -y yogurt-mcp@0.1.0`. That package ([source](../mcp)) finds the helper inside the installed Yogurt and starts it. The MCP server itself is inside the app.
-- One skill, `yogurt:yogurt`, on finding and reading meetings.
+## Configure and verify
 
-## Good to know
+1. Open Yogurt Record and enable **Settings → Connections → AI apps → Let AI apps read your meetings**. Keep the change permission off for lookup.
+2. If your Hermes installation accepts a local plugin, point it at the reviewed directory containing `plugin.json`. For a client configured through MCP, use the [direct stdio example](../mcp/README.md#use-the-bundled-helper) and the server name `yogurt`. Register only one copy of the server.
+3. On macOS, the optional launcher searches for the old bundle name. Choose the direct helper path from Settings or pass `YOGURT_MCP_HELPER` to the launcher process.
+4. In a sample profile, request “Find the cycling map review and tell me who will confirm the riders.” Compare the returned title and date with the meeting, then check the transcript. Seeing a tool list alone does not verify connectivity.
 
-- **Network:** `npx` downloads the `yogurt-mcp` package from npm the first time. After that nothing here goes online: the package makes no network calls and has no telemetry, and it talks to Yogurt over a local socket (a named pipe on Windows).
-- **What the agent reads:** your meetings, notes, transcripts and calendar details (attendees' names and emails) come back as tool results, so they reach whichever model Hermes is using.
-- **Starting Yogurt:** when Yogurt is closed, its helper opens it in the background with no window, unless you quit it yourself.
-- **Changes:** Yogurt can also let AI apps rename, file, edit and trash meetings and start or stop a recording. That is a second switch in Yogurt, off by default. The plugin marks the server untrusted, so Hermes asks before each of those tools as well, and they don't run unattended.
-- **Tools:** the tool list comes from the installed Yogurt, so it follows the app's version, not this folder's.
-- **Without Yogurt:** the server still starts, and every tool answers that Yogurt needs to be installed.
+The desktop helper can start the app in the background. If you quit it yourself, reopen it before retrying. If access is refused, check the two Yogurt Record switches separately. The client may add confirmation prompts of its own.
+
+## Data handling
+
+The assistant receives tool output, including any returned calendar details, names, emails or transcript text. Its selected model may run online. Calling `ask` also uses Yogurt Record's configured Ask provider. Use only the access needed for the task and turn it off when done. Never paste real meeting content, credentials or calendar links into an issue.
