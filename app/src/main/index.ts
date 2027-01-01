@@ -12,6 +12,8 @@ import { createSavedTranscriptions } from './savedTranscription'
 import { transcriptionBusy } from '../shared/transcription'
 import { hookAudioUploads } from './audioUploadIpc'
 import { uploadedAudio } from './audioUpload'
+import { createImportPreview, previewReader } from './asr/importPreview'
+import { whisperLanguage } from '../shared/spoken'
 import { hookRendererErrors } from './rendererErrors'
 import { matchSearchPeople, searchPersonKey } from '../shared/searchPeople'
 import { resolvePeople } from './people'
@@ -751,6 +753,10 @@ app.whenReady().then(() => {
   const video = hookScreenRecording({
     mic: () => loadSettings(settingsFile).mic ?? null,
     window: () => win, dir: meetingDir, known: id => !!store.meeting(id), recording: () => !!activeMeeting(),
+    importDuration: id => {
+      const m = store.meeting(id)
+      return m?.source === 'audio-file' && m.trashedAt == null && !m.transcriptionPending ? m.durationMs : undefined
+    },
     openWindow: showMain,
     start: async (folderId, audio) => {
       const result = await recordingControls?.start({ folderId, audio })
@@ -850,12 +856,31 @@ app.whenReady().then(() => {
     } })
   const { preview: previewLive, status: liveSpeechStatus } = hookExternalLive(() => externalLiveTranscription(loadSettings(settingsFile)) ? providerPreferences.external('transcription') : undefined,
     id => win?.webContents.send('transcript:draft', id), () => win?.webContents.send('meetings:changed'))
+  const previewPid = join(userDataDir(), 'whisper-import-preview.pid')
+  if (!isFake()) killStale(previewPid)
+  let importPreview: ReturnType<typeof createImportPreview> | undefined
+  const stopImportPreview = (id?: string) => {
+    if (!importPreview || (id && importPreview.id !== id)) return
+    const current = importPreview
+    importPreview = undefined
+    current.stop()
+    win?.webContents.send('transcript:draft', current.id)
+  }
+  const startImportPreview = (id: string) => {
+    if (importPreview?.id === id || isFake() || activeMeeting() || transcribing() || (queue.busy() && !usesExternal('summary'))) return
+    const asr = asrNow()
+    if (!asr || importPreview) return
+    const language = whisperLanguage(spokenSetting(loadSettings(settingsFile)))
+    importPreview = createImportPreview(id, signal => previewReader(asr.path, asr.cpu, language, signal, previewPid),
+      () => win?.webContents.send('transcript:draft', id))
+  }
   ipcMain.handle('transcript:draft',(e,id:unknown)=>{
     if(e.sender!==win?.webContents||!isId(id))return []
     const live = previewLive(id)
-    if(!live&&!store.meeting(id)?.transcriptionAgain)return []
+    const local = importPreview?.id === id ? importPreview.lines : undefined
+    if(!live&&!local&&!store.meeting(id)?.transcriptionAgain)return []
     const order=store.speakerOrder(id)
-    return (live ?? savedTranscriptions.preview(id) ?? store.transcriptionDraft(id)).map((s,i)=>({...s,id:-i-1,speakerColor:speakerColor(s.track,s.speaker,order)}))
+    return (live ?? savedTranscriptions.preview(id) ?? local ?? store.transcriptionDraft(id)).map((s,i)=>({...s,id:-i-1,speakerColor:speakerColor(s.track,s.speaker,order)}))
   })
   ipcMain.handle('transcript:get', (_e, id: unknown, o: unknown) => {
     if (!isId(id)) return []
@@ -993,7 +1018,7 @@ app.whenReady().then(() => {
   let resumingId: string | null = null
   const removeRecording = (id: string, automatic = false) => deleteRecording(id, {
     store, dirOf: id => join(userDataDir(), 'meetings', id),
-    busy: id => resumingId === id || stopSavePending(id),
+    busy: id => video.attaching(id) || resumingId === id || stopSavePending(id),
     // the voices are told apart from the recording: it stays until that is done
     settle: async id => { await rejoined; await recordingFinished(id); await transcriptFinished(id); await voices.settled(id); await video.ready(id) },
     removed: id => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('audio:deleted', id) },
@@ -1082,6 +1107,7 @@ app.whenReady().then(() => {
       return tracks
     },
     external: () => usesExternal('transcription'),
+    settled: stopImportPreview,
     transcribe: async (id, tracks, options) => {
       if (options.external) {
         const provider = providerPreferences.external('transcription')
@@ -1092,17 +1118,30 @@ app.whenReady().then(() => {
             const path = trackFile(meetingDir(id), track, audioKinds)
             return path ? [[track, path]] : []
           }))
-          const segments = await longTranscript(id, provider, files, meeting?.expectedSpeakerCount,
-            options.signal ?? new AbortController().signal, options.preview, decodeTrack)
+          const signal = options.signal ?? new AbortController().signal
+          signal.throwIfAborted()
+          // Only the selected file model supplies the saved text and speaker identities.
+          if (meeting?.source === 'audio-file' && files.them && !files.me) {
+            startImportPreview(id)
+            if (importPreview?.id === id) importPreview.ready(offset => uploadedAudio(files.them, offset))
+          }
+          const stop = () => stopImportPreview(id)
+          signal.addEventListener('abort', stop, { once: true })
+          const segments = await longTranscript(id, provider, files, meeting?.expectedSpeakerCount, signal, lines => {
+            if (lines.length) stop()
+            options.preview?.(lines)
+          }, decodeTrack).finally(() => signal.removeEventListener('abort', stop))
           options.signal?.throwIfAborted()
           options.save(segments)
           return true
         }
+        stopImportPreview(id)
         const segments = await externalTranscript(id, tracks, provider, options.signal, options.preview)
         options.signal?.throwIfAborted()
         options.save(segments)
         return true
       }
+      stopImportPreview(id)
       await callNames.finished(id)
       return transcribeRecorded(id, tracks, undefined, { ...options, nameOf: callNames.savedNames(id) })
     },
@@ -1126,7 +1165,17 @@ app.whenReady().then(() => {
   const uploads = hookAudioUploads({
     root: join(userDataDir(), 'meetings'), store, window: () => win, exiting: () => allowQuit,
     recording: () => !!activeMeeting() || !!resumingId || finishing,
-    prepared: id => {void savedTranscriptions.start(id)}, changed: () => win?.webContents.send('meetings:changed'),
+    preview: {
+      start: id => {
+        const model = providerPreferences.get().transcription
+        if (!savedTranscriptions.busy() && model.mode === 'external' && model.fileModel) startImportPreview(id)
+      },
+      push: (id, samples) => { if (importPreview?.id === id) importPreview.push(samples) },
+      stop: stopImportPreview,
+    },
+    prepared: id => {
+      void savedTranscriptions.start(id).then(() => { if (!savedTranscriptions.owns(id)) stopImportPreview(id) })
+    }, changed: () => win?.webContents.send('meetings:changed'),
   })
   // meetings the small whisper read while the bigger one downloaded (a language Parakeet doesn't cover on a new install)
   rereads = createRereads({
@@ -1144,7 +1193,7 @@ app.whenReady().then(() => {
   let rereadAtStart = false
   setup.onState((s) => { if (s.phase === 'ready' && !rereadAtStart) { rereadAtStart = true; void rereads?.run() } })
   setup.onState(() => {uploads.resume();savedTranscriptions.resume()})
-  onMeetingStart(m => {store.clearTranscriptionState(m.id);savedTranscriptions.pause()})
+  onMeetingStart(m => {stopImportPreview();store.clearTranscriptionState(m.id);savedTranscriptions.pause()})
   onMeetingStopSaved(() => {uploads.resume();savedTranscriptions.resume()})
   ipcMain.handle('transcript:run', (e,id:unknown,again:unknown) => {
     if(e.sender!==win?.webContents||!isId(id)||typeof again!=='boolean')return false
@@ -1156,6 +1205,7 @@ app.whenReady().then(() => {
     if(e.sender!==win?.webContents||!isId(id))return
     const preparing=uploads.preparing(id)
     if(preparing){await uploads.cancel(preparing.owner,preparing.file.token);return}
+    stopImportPreview(id)
     savedTranscriptions.stop(id)
   })
   ipcMain.handle('meetings:resume', async (_e, id: unknown): Promise<StartResult> => {
@@ -1461,6 +1511,7 @@ app.whenReady().then(() => {
     finishing = true
     // #127: a quit left no line of its own, so what it stopped (whisper-server loading) looked like a crash
     console.info('APP quitting')
+     stopImportPreview()
      savedTranscriptions.shutdown()
     void (async () => {
       const flushed = await flushRenderer()

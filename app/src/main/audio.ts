@@ -64,7 +64,7 @@ export function createAudioHandler(p: { dirOf: (id: string) => string; known: (i
     if (!file) return notFound()
     let size: number
     try { size = statSync(file).size } catch { return notFound() }
-    const type = track === 'screen' ? 'video/webm' : TYPES[file.slice(file.lastIndexOf('.') + 1) as AudioExt]
+    const type = track === 'screen' ? (file.endsWith('.mp4') ? 'video/mp4' : 'video/webm') : TYPES[file.slice(file.lastIndexOf('.') + 1) as AudioExt]
     const range = parseRange(req.headers.get('range'), size)
     if (range === 'bad') return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
     const { start, end } = range ?? { start: 0, end: size - 1 }

@@ -170,7 +170,11 @@ When uploading a recording, you can enter the expected speaker count. Open **Spe
 
 <br>
 
-> Yes. Use **Upload a file** for MP3, M4A, WAV or non-fragmented MP4 with a single AAC audio track. Only the audio from the MP4 is imported. Your selected transcription and summary settings apply.
+> Yes. Use **Upload a file** for MP3, M4A, WAV or non-fragmented MP4 with a single AAC audio track. MP4 video is copied to the meeting on this device for playback, seeking and subtitles. Only the decoded audio goes to the selected speech model. Use **Attach original video** on an older audio import to restore a matching MP4 without transcribing again.
+
+> With the external long-file model selected and a local speech model available, a temporary preview appears as the recording is decoded. The file model supplies the final text and speakers. The preview never replaces saved edits or makes another cloud request. **Reduce fillers** simplifies Chinese hesitations for reading and captions. Switch it off or enter **Edit transcript** to see the original wording.
+
+> Summaries show section progress and a draft while the model writes. Compatible external providers stream the answer, with regular JSON supported for other endpoints. Reasoning stays private. Only a completed summary replaces the previous one.
 
 </details>
 

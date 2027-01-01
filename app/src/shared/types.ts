@@ -139,7 +139,7 @@ export type YogurtApi = {
   }
   /** the words heard in a meeting, live */
   transcript: {
-    draft(meetingId:string):Promise<Segment[]>
+    draft(meetingId:string):Promise<(Segment & { localPreview?: boolean })[]>
     onDraft(cb:(meetingId:string)=>void):()=>void
     onReplaced(cb:(meetingId:string)=>void):()=>void
     run(meetingId:string,again:boolean):Promise<boolean>
@@ -474,6 +474,8 @@ export type NoteView = {
   providerError?: import('./modelProviders').ProviderFailure
   /** a long meeting is read in parts before the notes are written: which one */
   part?: { part: number; of: number }
+  thinking?: boolean
+  sectionPreview?: string
   /** Windows and Linux: waiting while the notes model loads (it can take a while there) */
   step?: 'loading'
   /** Show the notice for a changed attendee list until this membership is dismissed. */

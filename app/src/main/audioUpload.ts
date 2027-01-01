@@ -5,6 +5,8 @@ import { basename, extname, join } from 'node:path'
 import type { Store } from './store'
 import { uploadDayAllowed, type AudioUploadFile, type AudioUploadStatus } from '../shared/audioUpload'
 import { t } from '../shared/i18n'
+import { IMPORTED_VIDEO } from '../shared/screenRecording'
+import { stageVideo } from './importVideo'
 import { wavBytes } from './asr/transcribe'
 import { validSpeakerCount } from '../shared/transcriptEdits'
 
@@ -20,9 +22,9 @@ async function writeAll(file: FileHandle, bytes: Uint8Array, position: number) {
 type Job = { owner: number; file: AudioUploadFile; input: FileHandle; output?: FileHandle; dir: string; samples: number; modified: number; status?: AudioUploadStatus; id?: string; title?: string; at?: number; cancelled?: boolean; durable?: boolean; writing: Promise<void>; operation?: Promise<unknown>; wait?: Promise<void>; wake?: () => void }
 type UploadStore = Pick<Store,'createMeeting'|'updateMeeting'|'meeting'|'interruptAudioPreparations'>
 /** Uploaded audio is canonical 16 kHz mono PCM; stream it without reading hours of audio into RAM. */
-export async function* uploadedAudio(file: string): AsyncGenerator<Float32Array> {
+export async function* uploadedAudio(file: string, fromSample = 0): AsyncGenerator<Float32Array> {
   let rest:Buffer=Buffer.alloc(0)
-  for await(const bytes of createReadStream(file,{start:44,highWaterMark:32768})) {
+  for await(const bytes of createReadStream(file,{start:44 + fromSample * 2,highWaterMark:32768})) {
     const b=rest.length?Buffer.concat([rest,bytes]):bytes as Buffer,n=b.length-b.length%2,out=new Float32Array(n/2)
     for(let i=0;i<out.length;i++)out[i]=b.readInt16LE(i*2)/32768
     rest=b.subarray(n);if(out.length)yield out
@@ -31,6 +33,7 @@ export async function* uploadedAudio(file: string): AsyncGenerator<Float32Array>
 }
 export function createAudioUploads(d:{
   root: string; store:UploadStore; recording:()=>boolean
+  preview?: { start(id: string): void; push(id: string, samples: Float32Array): void; stop(id: string): void }
   prepared:(id:string)=>void; changed:()=>void; send:(owner:number,token:string,status:AudioUploadStatus)=>void
 }) {
   const jobs=new Map<string,Job>()
@@ -74,7 +77,12 @@ export function createAudioUploads(d:{
       if(!j.id){const id=j.file.token;d.store.createMeeting({title:j.title,titleSource:'user',source:'audio-file',startedAt:at,endedAt:null,eventId:null,app:null,attendees:[],state:'stopped',transcriptionPending:true},id);j.id=id}
       d.store.updateMeeting(j.id,{title:j.title,startedAt:at,transcriptionPending:true,transcriptionState:'preparing',expectedSpeakerCount:speakerCount});d.changed()
       await mkdir(j.dir,{recursive:true});j.output=await open(join(j.dir,'audio.wav'),'w');await writeAll(j.output,wavBytes(new Float32Array(0)),0)
-      j.writing=Promise.resolve();j.samples=0;if(!j.cancelled)tell(j,{phase:'preparing',fraction:0});return{size:j.file.size,decode:true}
+      j.writing=Promise.resolve();j.samples=0
+      if (!j.cancelled) {
+        d.preview?.start(j.id)
+        tell(j,{phase:'preparing',fraction:0})
+      }
+      return {size:j.file.size,decode:true}
       })
     },
     async read(owner:number,token:unknown,offset:unknown,length:unknown):Promise<Uint8Array> {
@@ -92,7 +100,7 @@ export function createAudioUploads(d:{
       const bytes=wavBytes(samples).subarray(44),offset=44+j.samples*2;j.samples+=samples.length
       j.writing=j.writing.then(async()=>{if(j.cancelled)throw new Error('Cancelled');await writeAll(j.output!,bytes,offset)})
       await j.writing
-      if(!j.cancelled)tell(j,{phase:'preparing',fraction})
+      if (!j.cancelled) { d.preview?.push(j.file.token, samples); tell(j,{phase:'preparing',fraction}) }
     },
     async finish(owner:number,token:unknown) {
       const j=get(owner,token)
@@ -104,17 +112,29 @@ export function createAudioUploads(d:{
       await writeAll(j.output,header,0);await j.output.sync();await j.output.close();j.output=undefined
       if(j.cancelled)return
       const id=j.file.token,durationMs=j.samples/16,startedAt=d.store.meeting(id)?.startedAt??j.at,folder=join(d.root,id)
-      await mkdir(folder,{recursive:true});await rename(join(j.dir,'audio.wav'),join(folder,'them.wav'))
+      const video = join(j.dir, IMPORTED_VIDEO)
+      await rm(video, { force: true })
+      const hasVideo = extname(j.file.name).toLowerCase() === '.mp4' && await stageVideo(j.input, video, () => !!j.cancelled)
+      if (j.cancelled) return
+      await mkdir(folder,{recursive:true})
+      if (hasVideo) await rename(video, join(folder, IMPORTED_VIDEO))
+      try { await rename(join(j.dir,'audio.wav'),join(folder,'them.wav')) }
+      catch (error) {
+        if (hasVideo) await rm(join(folder, IMPORTED_VIDEO), { force: true })
+        throw error
+      }
       j.id=id;j.durable=true;d.store.updateMeeting(id,{durationMs,endedAt:startedAt+durationMs});if(!j.cancelled){d.prepared(id);tell(j,{phase:'done',meetingId:id})}await cleanup(j)
       })
     },
     async failed(owner:number,token:unknown,error:unknown) {
       const j=get(owner,token);if(j.cancelled)return
+      d.preview?.stop(j.file.token)
       await j.writing.catch(()=>{});await j.output?.close().catch(()=>{});j.output=undefined
       tell(j,{phase:'error',error:error==='format'?'format':'read'})
     },
     async cancel(owner:number,token:unknown) {
       const j=get(owner,token);if(j.status?.phase==='done')return
+      d.preview?.stop(j.file.token)
       j.cancelled=true;j.wake?.();tell(j,{phase:'cancelling'})
       await j.operation?.catch(()=>{});await j.writing.catch(()=>{})
       if(j.id){d.store.updateMeeting(j.id,{transcriptionPending:!!j.durable,transcriptionState:j.durable?'stopped':'error'});d.changed()}

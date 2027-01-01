@@ -170,7 +170,7 @@ test('saves the selected provider across restarts and edits a saved transcript',
     await price.getByTestId('transcript-review-edit').click()
     const transcript = page.getByTestId('transcript-review-input')
     await expect(price.getByTestId('transcript-review-input')).toBeFocused()
-    await transcript.fill('本季度报价 twenty dollars per seat。')
+    await transcript.fill('呃，本季度报价 twenty dollars per seat。')
     await rows.nth(2).getByTestId('transcript-review-edit').click()
     await expect(price.getByTestId('transcript-text')).toContainText('本季度报价')
     await expect(rows.nth(2).getByTestId('transcript-review-input')).toBeFocused()
@@ -202,7 +202,16 @@ test('saves the selected provider across restarts and edits a saved transcript',
     await groups.getByRole('button', { name: 'Back', exact: true }).click()
     await page.keyboard.press('Escape')
     await page.getByTestId('transcript-review-toggle').click()
-    await expect(page.getByTestId('transcript-text').filter({ hasText: '本季度报价' })).toBeVisible()
+    const displayed = page.getByTestId('transcript-text').filter({ hasText: '本季度报价' })
+    await expect(displayed).toBeVisible()
+    await expect(displayed).not.toContainText('呃，')
+    const fillers = page.getByTestId('transcript-fillers')
+    await fillers.click()
+    await expect(displayed).toContainText('呃，本季度报价')
+    await fillers.click()
+    await page.getByTestId('transcript-review-toggle').click()
+    await expect(price.getByTestId('transcript-text')).toContainText('呃，本季度报价')
+    await page.getByTestId('transcript-review-toggle').click()
 
     const several = await app.evaluate(() => (globalThis as unknown as { __fake__: { bigMeeting(n: number): string } }).__fake__.bigMeeting(24))
     await page.evaluate(id => window.yogurt.nav.go('/note/' + id), several)
@@ -229,6 +238,61 @@ test('saves the selected provider across restarts and edits a saved transcript',
     await app?.close()
     api.closeAllConnections()
     await new Promise<void>(resolve => api.close(() => resolve()))
+    rmSync(profile, { recursive: true, force: true })
+  }
+})
+
+test('shows only the visible summary as it arrives and keeps the old version until completion', { tag: '@windows' }, async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'yogurt-summary-stream-'))
+  let write!: () => void, finish!: () => void
+  const first = new Promise<void>(resolve => { write = resolve })
+  const rest = new Promise<void>(resolve => { finish = resolve })
+  const api = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    if (!JSON.parse(body).stream) { response.writeHead(400); response.end(); return }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    const send = (delta: Record<string, string>, finish_reason?: string) =>
+      response.write('data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n')
+    send({ reasoning_content: 'PRIVATE_REASONING' })
+    await first
+    send({ content: '## 会议概览\n- 本周发布。' })
+    await rest
+    send({ content: '\n## 会议纪要\n- 验收通过。\n## 待办事项\n- 周五复盘。' }, 'stop')
+    response.end('data: [DONE]\n\n')
+  })
+  await new Promise<void>(resolve => api.listen(0, '127.0.0.1', resolve))
+  let app: ElectronApplication | undefined
+  try {
+    const address = api.address()
+    if (!address || typeof address === 'string') throw new Error('Test server has no port')
+    app = await electron.launch({ args: [main], env: { ...process.env, YOGURT_FAKE: '1', YOGURT_USER_DATA: profile } })
+    const page = await app.firstWindow()
+    await expect(page.getByTestId('home')).toBeVisible()
+    const [id] = await app.evaluate(() => (globalThis as unknown as { __fake__: { chatMeetings(): Promise<string[]> } }).__fake__.chatMeetings())
+    await page.evaluate(port => window.yogurt.modelProviders.save('summary', {
+      mode: 'external', model: 'streaming-test', endpoint: 'http://127.0.0.1:' + port + '/v1',
+    }), address.port)
+    await page.evaluate(id => window.yogurt.nav.go('/note/' + id), id)
+    const editor = page.getByTestId('note-enhanced-editor')
+    await expect(editor).toContainText('Pricing')
+    await page.evaluate(id => { void window.yogurt.notes.writeAgain(id) }, id)
+    await expect(page.getByTestId('note-enhanced-waiting')).toContainText('Thinking')
+    await expect(editor).toContainText('Pricing')
+    write()
+    await expect(editor).toContainText('本周发布')
+    const view = await page.evaluate(id => window.yogurt.notes.get(id), id)
+    expect(view.status).toBe('writing')
+    expect(view.enhanced).toContain('Pricing')
+    expect(JSON.stringify(view)).not.toContain('PRIVATE_REASONING')
+    finish()
+    await expect(editor).toContainText('周五复盘')
+    await expect.poll(() => page.evaluate(id => window.yogurt.notes.get(id).then(n => n.status), id)).toBe('done')
+  } finally {
+    write()
+    finish()
+    await app?.close()
+    api.close()
     rmSync(profile, { recursive: true, force: true })
   }
 })

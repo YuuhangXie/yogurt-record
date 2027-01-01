@@ -153,3 +153,17 @@ describe('deleting only a recording', () => {
     expect(existsSync(join(s.dir, 'me.m4a'))).toBe(false)
   })
 })
+
+it('seeks in an imported MP4 and deletes its managed video alongside the WAV', async () => {
+  const { m, dir, remove } = setup()
+  const file = join(dir, 'imported.mp4')
+  writeFileSync(file, 'original-video')
+  const serve = createAudioHandler({ dirOf: () => dir, known: () => true, ready: async () => {}, exts: ['wav'], screenFile: async () => file })
+  const request = new Request('yogurt-audio://' + m.id + '/screen', { headers: { Range: 'bytes=9-' } })
+  const result = await serve(request)
+  expect(result.status).toBe(206)
+  expect(result.headers.get('content-type')).toBe('video/mp4')
+  expect(await result.text()).toBe('video')
+  expect(await remove()).toBe('deleted')
+  expect((await serve(request)).status).toBe(404)
+})

@@ -1,3 +1,4 @@
+export const IMPORTED_VIDEO = 'imported.mp4'
 export const SCREEN_RECORDING = 'screen.webm'
 export const SCREEN_PLAYBACK = 'screen.seekable.webm'
 export const SCREEN_PARTIAL = 'screen.webm.part'
@@ -20,6 +21,7 @@ export type ScreenRecordingApi = {
   append(id: string, bytes: ArrayBuffer): Promise<void>
   frame(id: string, at: number, bytes: ArrayBuffer): Promise<void>
   finish(id: string): Promise<void>
-  status(id: string): Promise<'recording' | 'saved' | null>
+  status(id: string): Promise<'recording' | 'saved' | 'imported' | 'attachable' | null>
+  attach(id: string): Promise<'saved' | 'cancelled' | 'invalid'>
   onState(cb: (state: ScreenRecordingState) => void): () => void
 }

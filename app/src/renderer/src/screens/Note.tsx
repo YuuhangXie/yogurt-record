@@ -505,7 +505,7 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
                 : !hasAudio && m.transcriptionState === 'error'
                   ? { kind: 'upload', run: () => void openAudioUpload() }
                   : m.transcriptionState === 'done' && m.retainedTranscriptEdits ? { kind: 'retained-edits' } : undefined
-            } id={id} processing={transcribing} replacing={!!m.transcriptionAgain} recording={recording} liveExternalPreview={!!m.liveExternalPreview} active={primary === 'transcript'} inline toolbar={transcriptToolbar} expectedSpeakerCount={m.expectedSpeakerCount} focus={at?.ms != null ? { ...at, ms: at.ms } : undefined} />
+            } id={id} processing={transcribing} importing={m.source === 'audio-file'} durationMs={m.durationMs} replacing={!!m.transcriptionAgain} recording={recording} liveExternalPreview={!!m.liveExternalPreview} active={primary === 'transcript'} inline toolbar={transcriptToolbar} expectedSpeakerCount={m.expectedSpeakerCount} focus={at?.ms != null ? { ...at, ms: at.ms } : undefined} />
           </section>}
           </div>
         </div>
@@ -641,7 +641,7 @@ function Enhanced({ notes, presentation, disabled, onChange, onBlur, onRetry, fo
       <NotesModelWait downloading={(percent) => (
         <p data-testid="note-enhanced-model-download" role="status" className="text-[15px] text-muted">{t("Your summary is waiting for Yogurt's AI to download.")} {percent && <span className="whitespace-nowrap">{percent}</span>}</p>
       )}>
-        <SummaryWaiting part={status === 'writing' ? notes.part : undefined} />
+        <SummaryWaiting part={status === 'writing' ? notes.part : undefined} thinking={notes.thinking} preview={notes.sectionPreview} />
       </NotesModelWait>
     )
   }
@@ -652,7 +652,7 @@ function Enhanced({ notes, presentation, disabled, onChange, onBlur, onRetry, fo
         <button onClick={onRetry} className="workspace-button">{t('Try again')}</button>
         <button onClick={() => window.yogurt.nav.go('/settings/recording')} className="ghost-btn">{t('Model settings')}</button>
       </InlineError>}
-      {rewriting && <SummaryWaiting outline={false} part={status === 'writing' ? notes.part : undefined} />}
+      {rewriting && <SummaryWaiting outline={false} part={status === 'writing' ? notes.part : undefined} thinking={notes.thinking} preview={notes.sectionPreview} />}
       <div ref={surface} className="summary-rewrite" data-rewriting={rewriting} data-handoff={handoff} data-resetting={presentation === 'reset'} style={handoff ? { minHeight: height.current } : undefined}>
         <div className="summary-result">
           <Editor focus={focus} testId="note-enhanced-editor" label={t('Summary')} className="enhanced" markdown={handoff ? notes.enhanced ?? '' : writing ? draft : notes.enhanced ?? ''} streaming={writing && !handoff} editable={!writing && !rewriting && !disabled} onChange={onChange} onBlur={onBlur} />

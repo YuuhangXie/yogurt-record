@@ -13,6 +13,7 @@ export function createSavedTranscriptions(d: {
   transcribe: (id: string, tracks: Partial<Record<Track,AsyncIterable<Float32Array>>>, options: RecordedOptions) => Promise<boolean>
   external?: () => boolean
   draft?: (id:string) => void
+  settled?: (id: string) => void
   changed: (id: string,replaced?:boolean) => void; summarize: (id: string) => void
   /** a recording's transcript is whole (new, or put in place of the old one): whether or not a summary follows */
   transcribed?: (id: string, replaced: boolean) => void
@@ -36,12 +37,14 @@ export function createSavedTranscriptions(d: {
         if(d.live?.(id))continue
         if(d.recording()){set(id,'waiting-recording');continue}
         if(!d.ready()){set(id,'waiting-model');continue}
-        const job: Job={id,abort:new AbortController(),stopped:false};running=job;set(id,'transcribing')
+        const job: Job={id,abort:new AbortController(),stopped:false};running=job
         const external = d.external?.() === true
         const drafting = external || !!current.transcriptionAgain
         try {
           const externalLines: Omit<Segment, 'id'>[] | undefined = external ? [] : undefined
           if (external) { d.store.beginTranscriptionReplacement(id); d.draft?.(id) }
+          // The first meeting refresh must already expose transcriptionAgain to draft listeners.
+          set(id,'transcribing')
           const tracks=await d.tracks(id)
           if(!Object.keys(tracks).length)throw new Error('No saved audio')
           const segments=external?[]:current.transcriptionAgain?d.store.transcriptionDraft(id):d.store.segments(id,{hidden:true})
@@ -88,6 +91,7 @@ export function createSavedTranscriptions(d: {
           if(!job.abort.signal.aborted)console.error('Saved transcription failed',id,error)
         } finally {
           if(running===job)running=undefined
+          d.settled?.(id)
           if(job.preview)d.draft?.(id)
         }
       }

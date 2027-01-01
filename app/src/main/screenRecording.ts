@@ -1,9 +1,11 @@
-import { desktopCapturer, ipcMain, session, type BrowserWindow, type DesktopCapturerSource, type IpcMainInvokeEvent } from 'electron'
-import { existsSync } from 'node:fs'
-import { mkdir, open, readdir, rename, rm, writeFile, type FileHandle } from 'node:fs/promises'
+import { desktopCapturer, dialog, ipcMain, session, type BrowserWindow, type DesktopCapturerSource, type IpcMainInvokeEvent } from 'electron'
+import { existsSync, renameSync } from 'node:fs'
+import { mkdir, mkdtemp, open, readdir, rename, rm, writeFile, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isId } from './ipcArgs'
-import { SCREEN_FRAMES, SCREEN_PARTIAL, SCREEN_RECORDING, type ScreenRecordingState } from '../shared/screenRecording'
+import { stageVideo } from './importVideo'
+import { t } from '../shared/i18n'
+import { IMPORTED_VIDEO, SCREEN_FRAMES, SCREEN_PARTIAL, SCREEN_RECORDING, type ScreenRecordingState } from '../shared/screenRecording'
 import { prepareScreenPlayback } from './screenPlayback'
 import { screenAudio, supportsAppAudio, type RecordingAudio } from './screenAudio'
 import type { ScreenAudio } from '../shared/screenRecording'
@@ -19,6 +21,7 @@ export function hookScreenRecording(d: {
   window: () => BrowserWindow | null | undefined
   dir: (id: string) => string
   known: (id: string) => boolean
+  importDuration: (id: string) => number | undefined
   recording: () => boolean
   mic?: () => string | null
   openWindow: () => void
@@ -171,10 +174,42 @@ export function hookScreenRecording(d: {
     const c = capture
     if (trusted(e) && c && c.id === id) await finish(c)
   })
+  const attaching = new Set<string>()
+  const attachable = (id: string) => d.importDuration(id) && existsSync(join(d.dir(id), 'them.wav'))
+    && !existsSync(join(d.dir(id), IMPORTED_VIDEO)) && !existsSync(join(d.dir(id), SCREEN_RECORDING))
+  ipcMain.handle('screen-recording:attach', async (e, id: unknown) => {
+    const win = d.window()
+    if (!win || !trusted(e) || !isId(id) || !attachable(id) || attaching.has(id)) return 'invalid'
+    attaching.add(id)
+    let staging: string | undefined
+    try {
+      const result = await dialog.showOpenDialog(win, {
+        title: t('Attach original video'), properties: ['openFile'], filters: [{ name: 'MP4', extensions: ['mp4'] }],
+      })
+      if (result.canceled || !result.filePaths[0]) return 'cancelled'
+      if (!attachable(id)) return 'invalid'
+      staging = await mkdtemp(join(d.dir(id), '.attach-'))
+      const file = join(staging, IMPORTED_VIDEO + '.part')
+      const input = await open(result.filePaths[0], 'r')
+      try {
+        if (!await stageVideo(input, file, () => win.isDestroyed(), d.importDuration(id))) return 'invalid'
+      } finally { await input.close() }
+      if (!attachable(id)) return 'invalid'
+      renameSync(file, join(d.dir(id), IMPORTED_VIDEO))
+      d.changed()
+      return 'saved'
+    } catch { return 'invalid' }
+    finally {
+      attaching.delete(id)
+      if (staging) await rm(staging, { force: true, recursive: true }).catch(() => {})
+    }
+  })
   ipcMain.handle('screen-recording:status', (e, id: unknown) => {
     if (!trusted(e) || !isId(id) || !d.known(id)) return null
     if (capture?.id === id && !capture.finishing) return 'recording'
-    return existsSync(join(d.dir(id), SCREEN_RECORDING)) ? 'saved' : null
+    if (existsSync(join(d.dir(id), SCREEN_RECORDING))) return 'saved'
+    if (existsSync(join(d.dir(id), IMPORTED_VIDEO))) return 'imported'
+    return attachable(id) ? 'attachable' : null
   })
 
   return {
@@ -185,7 +220,10 @@ export function hookScreenRecording(d: {
       d.window()?.webContents.send('screen-recording:open')
     },
     active: (id: string) => capture?.id === id && !capture.finishing,
+    attaching: (id: string) => attaching.has(id),
     playback(id: string) {
+      const imported = join(d.dir(id), IMPORTED_VIDEO)
+      if (existsSync(imported)) return Promise.resolve(imported)
       let job = preparing.get(id)
       if (!job) {
         job = prepareScreenPlayback(d.dir(id)).catch(() => join(d.dir(id), SCREEN_RECORDING)).finally(() => preparing.delete(id))

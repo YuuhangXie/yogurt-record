@@ -56,7 +56,7 @@ export function hookNotes(p: {
   const stopped = new Set<string>()
   const stopping = new Map<string, Promise<void>>()
   const resuming = new Map<string, object>()
-  type Details = Pick<NoteView, 'part' | 'step' | 'providerError'>
+  type Details = Pick<NoteView, 'part' | 'step' | 'providerError' | 'sectionPreview' | 'thinking'>
   const live = new Map<string, { status: NoteStatus; draft: string } & Details>()
   /** a rewrite for new people, waiting for the changes to settle */
   const rewriteTimers = new Map<string, NodeJS.Timeout>()
@@ -142,8 +142,21 @@ export function hookNotes(p: {
     writingPeople.set(id, used)
     const language = m.language ?? p.language(id)
     let draft = '', last = 0, timer: NodeJS.Timeout | undefined
-    // blank lines would show as empty paragraphs while streaming, then vanish once tidied: never shown
-    const flush = () => { timer = undefined; last = Date.now(); if (!signal.aborted) set(id, 'writing', draft.replace(/\n[ \t]*(?=\n)/g, '')) }
+    let part: NoteView['part'], sectionPreview = '', sectionStart = 0, thinking = false
+    const flush = () => {
+      clearTimeout(timer)
+      timer = undefined
+      last = Date.now()
+      if (!signal.aborted && !quiet) set(id, 'writing', draft.replace(/\n[ \t]*(?=\n)/g, ''), {
+        ...(part && { part }), ...(sectionPreview && { sectionPreview }), ...(thinking && { thinking }),
+      })
+    }
+    const update = () => {
+      thinking = false
+      if (timer) return
+      const wait = DRAFT_EVERY_MS - (Date.now() - last)
+      if (wait <= 0) flush(); else timer = setTimeout(flush, wait)
+    }
     try {
       console.info('NOTES', `writing the notes of ${id}`)
       const visual = p.screenText ? await p.screenText(id, signal).catch(error => {
@@ -158,13 +171,31 @@ export function hookNotes(p: {
       // a generic title (or one made from earlier notes) gets one from these notes; theirs or the calendar's never
       const retitle = (x: Meeting) => x.titleSource === 'generic' || x.titleSource === 'auto'
       let askTitle: ((llm: Llm) => Promise<string>) | undefined
-      const md = await enhance({ signal, meeting: m, mine, segments, language, note, screenText: visual, summaryLanguage: p.summaryLanguage?.(), me: p.me?.(), words: meetingWords(m), ...(retitle(m) ? { titleLater: (ask) => { askTitle = ask } } : {}) }, llm, (t) => {
+      const md = await enhance({ signal, progress: quiet ? undefined : event => {
+        if (signal.aborted) return
+        if (typeof event === 'object') { sectionPreview += event.section; update(); return }
+        // Retrying a truncated turn replaces only that turn. The saved summary is untouched.
+        if (event === 'reset') {
+          if (part) sectionPreview = sectionPreview.slice(0, sectionStart)
+          else draft = ''
+        }
+        if (event === 'final') part = undefined
+        thinking = event === 'thinking'
+        flush()
+      }, meeting: m, mine, segments, language, note, screenText: visual, summaryLanguage: p.summaryLanguage?.(), me: p.me?.(), words: meetingWords(m), ...(retitle(m) ? { titleLater: (ask) => { askTitle = ask } } : {}) }, llm, (t) => {
         if (quiet || signal.aborted) return
         draft += t
-        if (timer) return
-        const wait = DRAFT_EVERY_MS - (Date.now() - last)
-        if (wait <= 0) flush(); else timer = setTimeout(flush, wait)
-      }, (part, of) => { if (!signal.aborted && !quiet) set(id, 'writing', '', { part: { part, of } }) }, p.earlier?.(id))
+        sectionPreview = ''
+        update()
+      }, (n, of) => {
+        // Keep completed sections readable while the next section is being prepared.
+        // A second condensation pass starts a fresh set.
+        sectionPreview = part && n > part.part && sectionPreview ? sectionPreview.trimEnd() + '\n\n' : ''
+        sectionStart = sectionPreview.length
+        part = { part: n, of }
+        thinking = false
+        flush()
+      }, p.earlier?.(id))
       if (timer) clearTimeout(timer)
       if (quiet) {
         // stopped for a recording: the queue runs it again. Edited (or written again by hand) meanwhile: theirs stands
