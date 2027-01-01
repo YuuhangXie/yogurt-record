@@ -1,81 +1,31 @@
-# Yogurt help
+# Yogurt Record 使用指南
 
-Yogurt records your microphone and call audio, transcribes the meeting, and writes a Summary alongside your own notes. Processing stays on your computer. No bot joins the call.
+[项目首页](../README.md) · [English guide](guide.en.md) · [下载正式版](https://github.com/YuuhangXie/yogurt-record/releases/latest) · [版本变化](../CHANGELOG.md)
 
-## Install
+第一次使用，建议选一段可以公开的音频，先走通录制、校对和导出。已有会议文件可以直接从[导入录音或录屏](meetings.md#导入录音或录屏)开始。
 
-Download Yogurt Record from [GitHub Releases](https://github.com/YuuhangXie/yogurt-record/releases). Every computer needs at least 8 GB of memory.
+## 按任务找答案
 
-- **Mac:** Apple Silicon, macOS 14.4 or later. Open the DMG, drag Yogurt into Applications, then open it from Applications.
-- **Windows:** Windows 10 version 2004 or later, x64. Run `Yogurt-windows-x64.exe`. GitHub pre-release Windows installers are unsigned.
-- **Linux:** x64, Ubuntu 22.04 or a compatible newer system, with PulseAudio or PipeWire. Make the `.AppImage` executable in its file properties, then open it. If it doesn't open, install FUSE 2 first: `sudo apt install libfuse2` on Ubuntu 22.04, `sudo apt install libfuse2t64` on 24.04 and newer. GNOME needs the AppIndicator extension to show the tray icon.
-
-On first run, Yogurt downloads the models it needs. Windows and Linux also check transcription speed. A computer that can't transcribe live still records, and its meetings are transcribed right after they end. Where only a small speech model keeps up live, meetings in other languages are transcribed right after they end with a better one. Recording works as soon as setup finishes. The notes model keeps downloading in the background, and notes and questions work offline once it's in. Windows and Linux use iCal links for calendars and can read participant names from supported call apps.
-
-## Mac permissions
-
-Microphone and call audio access let Yogurt hear both sides of a meeting. Allow them during setup, or open Settings in Yogurt to change them later. macOS lists call audio under Screen & System Audio Recording.
-
-The other permissions are optional:
-
-- **Calendar:** show upcoming meetings and use their titles and attendees.
-- **Notifications:** offer to take notes when a call starts.
-- **Accessibility:** read speaker names from supported call apps.
-
-If a permission is off, use its button in Yogurt's Settings to open the right system pane. After changing it, return to Yogurt. Recording always waits for your click.
-
-## Linux: Bluetooth headsets
-
-With PipeWire, a Bluetooth headset switches from music mode to hands-free mode when an app records from its microphone. The headset's sound output is rebuilt during the switch, so the call app can lose its devices for a moment, and both sides sound lower quality while hands-free is on. Yogurt keeps recording through the switch.
-
-If your call keeps dropping its devices, turn the automatic switch off and use your computer's built-in microphone. Create `~/.config/wireplumber/wireplumber.conf.d/51-no-bt-autoswitch.conf` with:
-
-```
-wireplumber.settings = {
-  bluetooth.autoswitch-to-headset-profile = false
-}
-```
-
-Then run `systemctl --user restart wireplumber` and reconnect the headset. This is for WirePlumber 0.5 and newer (`wireplumber --version`). On 0.4, set `["media-role.use-headset-profile"] = false` in `bluetooth_policy.policy` in a copy of `policy.lua.d/10-default-policy.lua` under `~/.config/wireplumber/`.
-
-## Privacy
-
-Audio, transcripts, notes, and questions are processed locally. Yogurt does not upload your meetings, and there is no telemetry.
-
-Yogurt connects to the internet to download models from Hugging Face, to get Apple's optional on-device speech assets (on a Mac), and to check GitHub for updates. After setup it keeps downloading in the background: first a smaller notes model, then the best one your computer can run, which can be large (about 14 GB on a Mac with 64 GB of memory, about 63 GB with 96 GB or more). Updates download in the background and install when you quit. Links open in your browser. Copying and exporting does not upload your content.
-
-If you [connect an AI app](#connect-an-ai-app), it may send what it reads to its own online model.
-
-## Your data
-
-Meetings, recordings, settings and downloaded models live here:
-
-| Computer | Folder |
+| 现在要做什么 | 对应说明 |
 | --- | --- |
-| Mac | `~/Library/Application Support/Yogurt` |
-| Windows | `%APPDATA%\Yogurt` |
-| Linux | `~/.config/Yogurt` (or `$XDG_CONFIG_HOME/Yogurt` if set) |
+| 安装和首次设置 | [Windows](windows-zh-CN.md) · [macOS](getting-started.md#macos) · [Linux](getting-started.md#linux) |
+| 只录会议声音、试录、入会提醒 | [Windows 录音检查](windows-zh-CN.md#只听会时怎么选) · [录制前的选择](meetings.md#开始录制) |
+| 看长录屏的转写进度、关联旧视频 | [导入和回放](meetings.md#导入录音或录屏) |
+| 改一个错字、合并重复分组、试听一句话 | [逐字稿和说话人](meetings.md#校对文字和说话人) |
+| 生成摘要、按人和日期提问、导出文档与字幕 | [从原话到纪要](meetings.md#摘要与提问) |
+| 整理文件夹、导入 Granola、自动保存 Markdown | [整理和迁移会议](meetings.md#整理和迁移会议) |
+| 配置中文转写、实时预览、外部 API | [模型与联网](models.md) · [下载来源](models.md#模型下载慢) |
+| 换电脑、管理本地录音、了解数据去向 | [隐私与备份](privacy.md) · [更新和卸载](getting-started.md#更新应用) |
+| 排查无声、无法转写、摘要一直等待等问题 | [故障排查](troubleshooting.md) · [提交反馈](../CONTRIBUTING.md#report-a-problem) |
 
-## Backup and restore
+## 面向开发者
 
-Finish any recording, then open **Settings → Backup** to export your meetings and audio to one ZIP file. Meetings in the Trash are not included.
+| 目标 | 入口 |
+| --- | --- |
+| 运行源码和测试 | [构建指南](building.md) · [代码导览](architecture.md) · [贡献指南](../CONTRIBUTING.md) |
+| 接入其他应用 | [MCP](../integrations/mcp/README.md) · [Hermes](../integrations/hermes/README.md) · [Raycast](../integrations/raycast/README.md) |
+| 维护发布、更新源和签名 | [发布手册](releases.md) · [文档检查](check-links.mjs) · [安全反馈](../SECURITY.md) |
+| 了解许可和样本来源 | [MIT](../LICENSE) · [第三方声明](../THIRD_PARTY_NOTICES.md) · [测试音频](../app/e2e/fixtures/README.md) |
+| 查看保留的移动端源码 | [iOS 开发说明](../ios/README.md)。桌面版没有手机配对入口。 |
 
-Import a backup from the same section. It adds meetings that are missing and leaves existing meetings unchanged. Backups work across Mac, Windows and Linux.
-
-## Connect an AI app
-
-In **Settings → AI apps**, turn on access, copy the helper command, and add it as a local MCP server in your AI app. MCP lets that app read your meetings, notes and transcripts; it cannot change them. Yogurt does not edit the other app's configuration.
-
-Access is off by default. A connected AI app may send what it reads to its own online model. Turn access off in Yogurt to stop further reads.
-
-## Uninstall
-
-Quit Yogurt first. On Mac, move Yogurt from Applications to the Trash. On Windows, uninstall it from Settings → Apps. On Linux, delete the AppImage.
-
-Removing the app keeps your data. To remove that too, export a backup if you want one, then delete the Yogurt data folder listed above. This permanently removes your local meetings, recordings, settings and models.
-
-## Report a problem
-
-[Open a GitHub issue](https://github.com/YuuhangXie/yogurt-record/issues) with your operating system, Yogurt version, what you did, what you expected and what happened. Leave private meeting content out of screenshots and reports.
-
-Yogurt keeps a log on your computer, in the `logs` folder inside the Yogurt data folder listed above: `main.log` is the newest, and `main.old.log` holds what came before it. Attaching both helps a lot.
+文档跟随主分支。使用旧版本时，在[对应版本页面](https://github.com/YuuhangXie/yogurt-record/releases)选择标签，查看当时的源码和文档。

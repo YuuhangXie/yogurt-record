@@ -1,53 +1,54 @@
-# yogurt-mcp
+# Connect an AI app to Yogurt Record
 
-One command that starts the MCP server of [Yogurt](https://github.com/YuuhangXie/yogurt-record), the free meeting notes app that runs on your own computer. With it, an AI app such as Claude, Cursor or Hermes can search and read your meetings, notes and transcripts.
+[Desktop downloads](https://github.com/YuuhangXie/yogurt-record/releases/latest) · [Privacy](../../docs/guide.en.md#privacy-and-backup) · [中文权限说明](../../docs/privacy.md#凭据和助手权限)
+
+The desktop app hosts the Model Context Protocol (MCP) server. Its bundled `yogurt-mcp` helper relays standard input and output to that server. This directory contains an optional Node.js launcher that locates the helper.
+
+## Use the bundled helper
+
+1. Install Yogurt Record and open it once. Use a profile containing only a sample meeting for the first test.
+2. Under **Settings → Connections → AI apps** (设置 → 连接 → AI 应用), enable **Let AI apps read your meetings**. Leave changes off.
+3. Copy the **MCP command** shown there. Configure your assistant with a local stdio server, using the executable path as a single command. Keep spaces inside the path. For JSON on Windows, escape each backslash as `\\`.
+4. Restart the client, list tools and call `list_meetings` against the sample library. Confirm the expected title appears. A tool list alone does not prove the server can read a meeting.
+5. Turn reading off when finished. Remove the server from the client if it is no longer needed.
+
+Example for an installation in the system Applications folder on macOS, using the common `mcpServers` configuration format. Replace the command with the exact path from Settings on your machine.
 
 ```json
 {
   "mcpServers": {
     "yogurt": {
-      "command": "npx",
-      "args": ["-y", "yogurt-mcp"]
+      "command": "/Applications/Yogurt Record.app/Contents/Resources/bin/yogurt-mcp",
+      "args": []
     }
   }
 }
 ```
 
-## What you need
+## Understand the permissions
 
-- Yogurt installed and opened once, on Mac, Windows or Linux. [Download it here](https://github.com/YuuhangXie/yogurt-record).
-- In Yogurt, **Settings → AI apps → Let AI apps read your meetings** turned on. It is off until you turn it on. Changing meetings is a second switch, also off.
-- Node.js 18 or newer.
-
-## What it does
-
-The MCP server is inside Yogurt. The app ships a small helper, `yogurt-mcp`, that passes messages between an AI app and Yogurt, and opens Yogurt in the background when it's closed. This package finds that helper and starts it, with input and output handed straight through. It is the same as pasting the helper's path from Yogurt's Settings into your AI app, without the path.
-
-It looks here:
-
-| Computer | Place |
+| Setting | Effect |
 | --- | --- |
-| Mac | `/Applications/Yogurt.app`, then `~/Applications/Yogurt.app` |
-| Windows | where Yogurt was installed (it notes this in `%APPDATA%\Yogurt`), then `%LOCALAPPDATA%\Programs\Yogurt` |
-| Linux | `~/.config/Yogurt/bin/yogurt-mcp`, a copy the AppImage leaves there when it opens |
+| Reading off | Default. The client cannot use the desktop service to retrieve meetings. |
+| Reading on | A client can search, list people and meetings, read notes and transcripts, inspect calendar details including emails, request recording paths and use Ask. |
+| Changes on | A separate permission enables actions including editing, filing, importing or trashing meetings and controlling recording. |
 
-Set `YOGURT_MCP_HELPER` to the helper's full path to use another copy.
+Clients connect over a local socket on macOS and Linux or a named pipe on Windows. The switches apply to the service for the OS user. There is no separate grant per client. Displayed client names are self-reported. A client may send tool results to its own provider. The app's `ask` tool also follows the selected Ask model, which may be external.
 
-## Without Yogurt
+## Optional Node launcher
 
-The server still starts and lists Yogurt's tools, so an AI app or a directory can see what it offers. Every tool call answers that Yogurt needs to be installed, with the download link. Install Yogurt, then restart your AI app.
+The [launcher](bin/yogurt-mcp.mjs) runs on Node.js 18 or newer and has no runtime dependencies. A client can run `node` with the absolute path to this checkout's `bin/yogurt-mcp.mjs` as its sole argument. Set `YOGURT_MCP_HELPER` in that client's environment to select a specific executable. When set, this path is the only one checked.
 
-## Privacy
+| System | Where [discovery](src/find.mjs) looks |
+| --- | --- |
+| macOS | The launcher searches for the older `Yogurt.app` in `/Applications` and `~/Applications`. For `Yogurt Record.app` use the direct command above or the environment override. |
+| Windows | Reads `mcp-launch` in the profile to find the installation's `resources\bin\yogurt-mcp.exe`, then tries the older default install directory. |
+| Linux | Uses `bin/yogurt-mcp` in the user's Yogurt profile. Opening the AppImage installs this stable copy. |
 
-This package makes no network calls, sends no telemetry and writes nothing to disk. Your meetings stay in Yogurt. An AI app you connect may send what it reads to its own online model.
+If the launcher cannot find the executable, it can still advertise [cached tool definitions](tools.json). Calls then return an installation message. Check the actual path, OS user and reading permission before retrying. Open the desktop app manually if you previously quit it.
 
 ## Development
 
-```sh
-npm test         # no dependencies to install
-npm run tools    # writes tools.json again from the app's tool definitions (needs the repo's pnpm install)
-```
+From the repository root, run `npm --prefix integrations/mcp test`. To compare the cached definitions with the app after the [workspace install](../../docs/building.md), run `pnpm -C app exec vitest run test/mcpLauncherTools.test.ts`. After an intentional schema change on a POSIX shell, `npm --prefix integrations/mcp run tools` rewrites the snapshot. Review its diff.
 
-`tools.json` is the tool list given when Yogurt isn't installed. A test in the app (`app/test/mcpLauncherTools.test.ts`) fails when it no longer matches the app.
-
-MIT license.
+[Server implementation](../../app/src/main/mcp/server.ts) · [Hermes](../hermes/README.md) · [Raycast](../raycast/README.md) · [Launcher license](LICENSE)
